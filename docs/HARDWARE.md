@@ -1,6 +1,6 @@
 # Hardware
 
-Target is the Freenove FNK0085 red ESP32-S3 WROOM N16R8 camera board, with 16 MB flash and 8 MB OPI PSRAM. Verify the module and sensor on the physical board. The expected kit sensor is OV2640. Boot logs identify the active sensor and report flash, PSRAM and microSD size.
+Target is the Freenove FNK0085 red ESP32-S3 WROOM N16R8 camera board. The bench board reports ESP32-S3 revision v0.2, 16 MiB quad flash, 8 MiB OPI PSRAM and a GalaxyCore GC0308 camera (PID `0x009b`). The first capture used a detected 30,302,797,824-byte microSD card.
 
 | Interface | GPIO |
 | --- | --- |
@@ -10,7 +10,7 @@ Target is the Freenove FNK0085 red ESP32-S3 WROOM N16R8 camera board, with 16 MB
 | Camera PWDN / RESET | Neither assigned by the Freenove profile |
 | SD_MMC 1-bit CMD / CLK / D0 | 38 / 39 / 40 |
 
-The bench uses SVGA JPEG with a 10 MHz XCLK and an OPI PSRAM framebuffer. The ESP32-S3 profile uses QIO flash, a 16 MB partition table and UART serial over the USB bridge. The sketch does not format the card on mount failure.
+The bench uses a 10 MHz XCLK and an OPI PSRAM framebuffer. It tries SVGA JPEG first. On the GC0308, the driver reports that JPEG is unsupported, so the sketch retries in VGA RGB565 and encodes the frame to JPEG in firmware. The ESP32-S3 profile uses QIO flash, a 16 MB partition table and UART serial over the USB bridge. The sketch does not format the card on mount failure.
 
 With USB power disconnected, check the camera connection and insert the included FAT32 card. Connect the board's USB-to-UART programming port with a data-capable USB cable. Compare `ls /dev/cu.*` before and after. Confirm the port and chip before the first upload. Disconnect power before reseating the camera or card. Use the board on a clean, nonconductive bench surface. Any later USB power bank test is bench-only. Wearable power and mounting remain open gates under the alpha spec.
 

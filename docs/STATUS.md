@@ -6,16 +6,21 @@
 - Authenticated GitHub as `smyhill`. Created and verified private [smyhill/pixelcam](https://github.com/smyhill/pixelcam). Local checkout is `~/Projects/pixelcam` on `main`.
 - Built the Freenove N16R8 bench profile with Arduino-ESP32 3.3.13 and esptool 5.3.1. The final build completed without warnings and reported 445,005 bytes of flash and 34,444 bytes of global memory.
 - Verified the synthetic ingest client over loopback HTTP with a test stub. All three JPEGs decoded at 800×600, SHA-256 metadata matched, IDs remained stable on retry, and the sequence included incomplete and repeated completion. Django API and gallery integration remain pending.
-- No Freenove USB or serial interface detected. Physical flash and PSRAM capacity, board revision, camera ID, microSD capture, JPEG inspection, burst timing and USB power-bank testing remain pending.
+- Simon installed the camera and microSD and connected the board. macOS enumerated the USB serial bridge at `/dev/cu.usbmodem5C930709901`. Esptool's read-only `flash-id` identified an ESP32-S3 v0.2 with 8 MB embedded PSRAM and 16 MB quad flash, consistent with the N16R8 build profile.
+- Pushed and verified initial commit `4c0a4cb` on private `origin/main` with Simon's approval.
+- Flashed and verified firmware over the identified serial port. The first boot rejected sensor-native JPEG. Added the vendor RGB565 fallback with on-board JPEG encoding, then rebuilt and reflashed successfully.
+- Confirmed a GC0308 sensor (PID `0x009b`). A serial `c` command saved `/pixelcam/img000001.jpg` at 640×480 and 34,282 bytes. Logged 323 ms frame acquisition, 277 ms JPEG encoding and 29 ms SD write. The firmware acknowledged `u` and unmounted the card.
+- First-photo milestone passed. On the Mac's USB reader, the 30.3 GB FAT32 card mounted as `/Volumes/NO NAME`. The file size matched the serial log, `sips` identified a 640×480 JPEG, and Pillow fully decoded the RGB image. Opened the original in Preview and visually confirmed an indoor scene with a warm color cast. Burst timing and USB power-bank testing remain pending.
 
 ### Next bench action
 
-With the board unplugged, seat the camera and included microSD, then connect the USB-to-UART programming port with the USB-C data cable. Compare the USB inventory and serial ports, identify the chip, and obtain first-upload approval before writing firmware. Keep the board off Pixel for bench tests.
+Run a three-frame burst with the same board and card and record timing, file sizes and visual quality. Eject the card from macOS before moving it back to the unpowered board. The build, upload and monitor commands used for this board are below. Reconfirm the serial path if the board has been reconnected.
 
 ```sh
 cd ~/Projects/pixelcam
 ls /dev/cu.*
-./tools/arduino install
+port=/dev/cu.usbmodem5C930709901
+.arduino/data/packages/esp32/tools/esptool_py/5.3.1/esptool --port "$port" --baud 115200 --no-stub flash-id
 ./tools/arduino build
 ./tools/arduino upload "$port"
 ./tools/arduino monitor "$port"

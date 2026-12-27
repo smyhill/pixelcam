@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <SD_MMC.h>
 #include <esp_camera.h>
+#include <img_converters.h>
 #include <inttypes.h>
 
 namespace {
@@ -11,6 +12,7 @@ constexpr int kSdDataPin = 40;
 constexpr uint32_t kBurstIntervalMs = 500;
 
 bool cameraReady = false;
+bool nativeJpeg = true;
 bool cardReady = false;
 bool cardMounted = false;
 unsigned long photoNumber = 0;
@@ -48,7 +50,14 @@ bool initCamera() {
   config.fb_count = 1;
   config.grab_mode = CAMERA_GRAB_WHEN_EMPTY;
 
-  const esp_err_t result = esp_camera_init(&config);
+  esp_err_t result = esp_camera_init(&config);
+  if (result == ESP_ERR_NOT_SUPPORTED) {
+    // Some sensors shipped with this kit output RGB565 but cannot encode JPEG.
+    config.pixel_format = PIXFORMAT_RGB565;
+    config.frame_size = FRAMESIZE_VGA;
+    result = esp_camera_init(&config);
+    nativeJpeg = false;
+  }
   if (result != ESP_OK) {
     Serial.printf("ERROR camera init: %s (0x%x)\n", esp_err_to_name(result), result);
     return false;
@@ -88,7 +97,7 @@ bool mountCard() {
   return true;
 }
 
-bool saveFrame(const camera_fb_t &frame) {
+bool saveJpeg(const uint8_t *data, size_t size, size_t width, size_t height) {
   char destination[48];
   char temporary[48];
   do {
@@ -103,22 +112,48 @@ bool saveFrame(const camera_fb_t &frame) {
     Serial.println("ERROR cannot open temporary image");
     return false;
   }
-  const size_t written = file.write(frame.buf, frame.len);
+  const size_t written = file.write(data, size);
   file.flush();
   file.close();
 
   File saved = SD_MMC.open(temporary, FILE_READ);
-  const bool complete = saved && saved.size() == frame.len;
+  const bool complete = saved && saved.size() == size;
   saved.close();
-  if (written != frame.len || !complete || !SD_MMC.rename(temporary, destination)) {
+  if (written != size || !complete || !SD_MMC.rename(temporary, destination)) {
     Serial.printf("ERROR image write failed (%u/%u bytes); check free space and card\n",
-                  written, frame.len);
+                  written, size);
     SD_MMC.remove(temporary);
     return false;
   }
-  Serial.printf("SAVED %s %ux%u bytes=%u write_ms=%lu\n", destination, frame.width,
-                frame.height, frame.len, static_cast<unsigned long>(millis() - started));
+  Serial.printf("SAVED %s %ux%u bytes=%u write_ms=%lu\n", destination, width, height,
+                size, static_cast<unsigned long>(millis() - started));
   return true;
+}
+
+bool encodeAndSave(camera_fb_t *frame) {
+  uint8_t *encoded = nullptr;
+  const uint8_t *data = frame->buf;
+  size_t size = frame->len;
+  if (frame->format != PIXFORMAT_JPEG) {
+    const uint32_t started = millis();
+    if (!frame2jpg(frame, 85, &encoded, &size)) {
+      Serial.println("ERROR JPEG encoding failed");
+      return false;
+    }
+    data = encoded;
+    Serial.printf("JPEG encode_ms=%lu\n", static_cast<unsigned long>(millis() - started));
+  }
+
+  const bool complete = size >= 4 && data[0] == 0xff && data[1] == 0xd8 &&
+                        data[size - 2] == 0xff && data[size - 1] == 0xd9;
+  bool saved = false;
+  if (complete) {
+    saved = saveJpeg(data, size, frame->width, frame->height);
+  } else {
+    Serial.println("ERROR incomplete JPEG frame");
+  }
+  free(encoded);
+  return saved;
 }
 
 bool captureFrame() {
@@ -137,15 +172,7 @@ bool captureFrame() {
   Serial.printf("FRAME at_ms=%lu capture_ms=%lu free_psram_bytes=%" PRIu32 "\n",
                 static_cast<unsigned long>(millis()),
                 static_cast<unsigned long>(millis() - started), ESP.getFreePsram());
-  const bool jpeg = frame->format == PIXFORMAT_JPEG && frame->len >= 4 &&
-                    frame->buf[0] == 0xff && frame->buf[1] == 0xd8 &&
-                    frame->buf[frame->len - 2] == 0xff && frame->buf[frame->len - 1] == 0xd9;
-  bool saved = false;
-  if (jpeg) {
-    saved = saveFrame(*frame);
-  } else {
-    Serial.println("ERROR incomplete or non-JPEG frame");
-  }
+  const bool saved = encodeAndSave(frame);
   esp_camera_fb_return(frame);
   return saved;
 }
@@ -174,8 +201,11 @@ void printStatus() {
                 ESP.getPsramSize(), cameraReady ? "ready" : "unavailable",
                 cardReady ? "ready" : "unavailable");
   if (cameraReady) {
-    const sensor_t *sensor = esp_camera_sensor_get();
-    Serial.printf("CAMERA pid=0x%04x version=0x%02x\n", sensor->id.PID, sensor->id.VER);
+    sensor_t *sensor = esp_camera_sensor_get();
+    const camera_sensor_info_t *info = esp_camera_sensor_get_info(&sensor->id);
+    Serial.printf("CAMERA name=%s pid=0x%04x version=0x%02x input=%s\n",
+                  info ? info->name : "unknown", sensor->id.PID, sensor->id.VER,
+                  nativeJpeg ? "JPEG" : "RGB565");
   }
   if (cardReady) {
     Serial.printf("SD type=%u size_bytes=%llu\n", SD_MMC.cardType(), SD_MMC.cardSize());
