@@ -1,0 +1,12 @@
+.DS_Store
+.arduino/
+.pio/
+.venv/
+__pycache__/
+.pytest_cache/
+.env
+data/
+*.jpg
+*.jpeg
+*.JPG
+*.JPEG

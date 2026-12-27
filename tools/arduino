@@ -1,0 +1,34 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+export ARDUINO_DIRECTORIES_DATA="$PWD/.arduino/data"
+export ARDUINO_DIRECTORIES_DOWNLOADS="$PWD/.arduino/downloads"
+export ARDUINO_DIRECTORIES_USER="$PWD/.arduino/user"
+index=https://espressif.github.io/arduino-esp32/package_esp32_index.json
+board=esp32:esp32:esp32s3:FlashSize=16M,FlashMode=qio,PSRAM=opi,PartitionScheme=app3M_fat9M_16MB,CDCOnBoot=default,UploadSpeed=115200
+sketch=firmware/camera_bench
+build=.arduino/build
+case "${1:-}" in
+  install)
+    arduino-cli core update-index --additional-urls "$index"
+    arduino-cli core install esp32:esp32@3.3.13 --additional-urls "$index"
+    ;;
+  build)
+    arduino-cli compile --fqbn "$board" --warnings all --build-path "$build" "$sketch"
+    ;;
+  upload|monitor)
+    if [ "$#" -ne 2 ] || [ ! -c "$2" ]; then
+      echo "Pass the verified board's serial device path." >&2
+      exit 2
+    fi
+    if [ "$1" = upload ]; then
+      arduino-cli upload --fqbn "$board" --port "$2" --input-dir "$build" "$sketch"
+    else
+      arduino-cli monitor --fqbn "$board" --port "$2" --config baudrate=115200
+    fi
+    ;;
+  *)
+    echo "Usage: $0 install|build|upload PORT|monitor PORT" >&2
+    exit 2
+    ;;
+esac
