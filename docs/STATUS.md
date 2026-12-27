@@ -10,11 +10,20 @@
 - Pushed and verified initial commit `4c0a4cb` on private `origin/main` with Simon's approval.
 - Flashed and verified firmware over the identified serial port. The first boot rejected sensor-native JPEG. Added the vendor RGB565 fallback with on-board JPEG encoding, then rebuilt and reflashed successfully.
 - Confirmed a GC0308 sensor (PID `0x009b`). A serial `c` command saved `/pixelcam/img000001.jpg` at 640×480 and 34,282 bytes. Logged 323 ms frame acquisition, 277 ms JPEG encoding and 29 ms SD write. The firmware acknowledged `u` and unmounted the card.
-- First-photo milestone passed. On the Mac's USB reader, the 30.3 GB FAT32 card mounted as `/Volumes/NO NAME`. The file size matched the serial log, `sips` identified a 640×480 JPEG, and Pillow fully decoded the RGB image. Opened the original in Preview and visually confirmed an indoor scene with a warm color cast. Burst timing and USB power-bank testing remain pending.
+- First-photo milestone passed. On the Mac's USB reader, the 30.3 GB FAT32 card mounted as `/Volumes/NO NAME`. The file size matched the serial log, `sips` identified a 640×480 JPEG, and Pillow fully decoded the RGB image. Opened the original in Preview and visually confirmed an indoor scene with a warm color cast.
+- Pushed and verified the tested GC0308 firmware in commit `888f641` on private `origin/main`.
+- Simon subsequently authorized making [smyhill/pixelcam](https://github.com/smyhill/pixelcam) public. GitHub reports public visibility.
+- The serial `b` command saved a three-frame 640×480 burst and the board unmounted the card on `u`. Frame completions were 700 ms apart against a 500 ms target. Free PSRAM was 7,742,596 bytes at each frame. On the Mac, the three files decoded fully from the external FAT32 card, matched the sizes reported over serial, and had distinct decoded pixels.
+
+| File | Bytes | Acquisition (ms) | JPEG encoding (ms) | SD write (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| `img000002.jpg` | 32,218 | 320 | 275 | 29 |
+| `img000003.jpg` | 34,193 | 388 | 276 | 30 |
+| `img000004.jpg` | 34,634 | 387 | 277 | 30 |
 
 ### Next bench action
 
-Run a three-frame burst with the same board and card and record timing, file sizes and visual quality. Eject the card from macOS before moving it back to the unpowered board. The build, upload and monitor commands used for this board are below. Reconfirm the serial path if the board has been reconnected.
+The USB power-bank check remains pending. Eject the card from macOS before moving it back to the unpowered board. The build, upload and monitor commands used for this board are below. Reconfirm the serial path if the board has been reconnected.
 
 ```sh
 cd ~/Projects/pixelcam
