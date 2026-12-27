@@ -24,9 +24,17 @@
 - Built and flashed the marker-triggered USB power-bank bench test. The test firmware used 480,534 bytes of flash and 42,984 bytes of global memory. Mac USB flashing succeeded with flash verification. The FAT32 card was armed and ejected for the bank-only run.
 - The USB power-bank bench test passed. Simon powered the board from the bank alone and observed a later green completion light. The Mac read `power-bank.done` and decoded both 640×480 JPEGs directly from the microSD. The board logged `img000005.jpg` (32,923 bytes) at 2,036 ms and `img000006.jpg` (53,477 bytes) at 302,553 ms. The measured gap was 300.517 seconds in the same boot, with no auto-shutdown during that interval. Temperature, current draw and full battery runtime remain unmeasured.
 
+## Offline sessions
+
+- Pushed and verified bench commits `867dab7` and `6ec0e91` on public `origin/main`.
+- Added serial `s` and `e` controls, session-scoped photos and metadata, and a finalized manifest. The default USB power-bank smoke-test interval is now 10 seconds.
+- Built without warnings with Arduino-ESP32 3.3.13 and flashed the Freenove. With the card absent, the firmware reported a mount failure. With the card installed, it rejected duplicate starts and unmounting during an active session.
+- On the board, one single shot and one burst produced a completed four-photo session. A read-only esptool probe reset a second session with one saved image before `e`. The next boot marked it interrupted and refused a subsequent end command because no session was active.
+- Read both manifests from the Mac's card reader. The complete manifest matched all four photo IDs and sidecars, and the interrupted session retained its one photo and sidecar without a completion list. All five 640×480 JPEGs decoded. Verified separate event IDs for the single shot and burst, and null wall-clock and heart-rate fields.
+
 ### Next bench action
 
-Start the offline session slice with explicit start/end and a durable manifest on microSD. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
+Test a full-card or interrupted-write case on a disposable fixture, then ingest a completed session into the local gallery. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
 
 ```sh
 cd ~/Projects/pixelcam

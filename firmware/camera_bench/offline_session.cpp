@@ -1,0 +1,229 @@
+#include "offline_session.h"
+
+#include <SD_MMC.h>
+#include <esp_random.h>
+#include <inttypes.h>
+
+namespace {
+constexpr char kSessions[] = "/pixelcam/sessions";
+
+bool validUuid(const char *id, size_t len) {
+  if (len != kUuidSize - 1) {
+    return false;
+  }
+  for (size_t i = 0; i < len; ++i) {
+    const char ch = id[i];
+    if (i == 8 || i == 13 || i == 18 || i == 23) {
+      if (ch != '-') {
+        return false;
+      }
+    } else if (!((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f'))) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool publish(File &file, const char *temporary, const char *destination, size_t expected) {
+  file.flush();
+  const bool written = !file.getWriteError() && expected > 0;
+  file.close();
+  File check = SD_MMC.open(temporary, FILE_READ);
+  const bool verified = check && check.size() == expected;
+  check.close();
+  return written && verified && !SD_MMC.exists(destination) &&
+         SD_MMC.rename(temporary, destination);
+}
+
+template <typename... Args>
+bool append(File &file, size_t &written, const char *format, Args... args) {
+  char line[448];
+  const int length = snprintf(line, sizeof(line), format, args...);
+  if (length < 0 || static_cast<size_t>(length) >= sizeof(line) ||
+      file.write(reinterpret_cast<const uint8_t *>(line), length) != static_cast<size_t>(length)) {
+    return false;
+  }
+  written += length;
+  return true;
+}
+
+bool writeManifest(const char *directory, const char *id, const char *status,
+                   const char *duration, bool complete, unsigned long photoCount) {
+  char temporary[kSessionPathSize];
+  char destination[kSessionPathSize];
+  snprintf(temporary, sizeof(temporary), "%s/manifest.tmp", directory);
+  snprintf(destination, sizeof(destination), "%s/manifest.json", directory);
+  File file = SD_MMC.open(temporary, FILE_WRITE);
+  if (!file) {
+    return false;
+  }
+  size_t written = 0;
+  if (!append(file, written,
+      "{\"schema_version\":1,\"session_id\":\"%s\",\"status\":\"%s\","
+      "\"started_at\":null,\"ended_at\":null,\"duration_ms\":%s",
+      id, status, duration)) {
+    return false;
+  }
+  if (complete) {
+    if (!append(file, written, ",\"expected_photo_count\":%lu,\"expected_photo_ids\":[",
+                photoCount)) {
+      return false;
+    }
+    char photosPath[kSessionPathSize];
+    snprintf(photosPath, sizeof(photosPath), "%s/photos", directory);
+    File photos = SD_MMC.open(photosPath);
+    if (!photos || !photos.isDirectory()) {
+      return false;
+    }
+    unsigned long counted = 0;
+    for (File entry = photos.openNextFile(); entry; entry = photos.openNextFile()) {
+      const char *name = entry.name();
+      constexpr size_t idLength = kUuidSize - 1;
+      if (entry.isDirectory() || strlen(name) != idLength + 5 ||
+          strcmp(name + idLength, ".json") != 0 || !validUuid(name, idLength)) {
+        continue;
+      }
+      char jpegPath[kSessionPathSize];
+      snprintf(jpegPath, sizeof(jpegPath), "%s/%.36s/photos/%.*s.jpg", kSessions, id,
+               static_cast<int>(idLength), name);
+      if (!SD_MMC.exists(jpegPath) ||
+          !append(file, written, "%s\"%.*s\"", counted ? "," : "",
+                  static_cast<int>(idLength), name)) {
+        return false;
+      }
+      ++counted;
+    }
+    if (counted != photoCount || !append(file, written, "],\"telemetry_expected\":false")) {
+      return false;
+    }
+  }
+  return append(file, written, "}\n") && publish(file, temporary, destination, written);
+}
+}  // namespace
+
+void makeUuid(char (&id)[kUuidSize]) {
+  uint8_t bytes[16];
+  esp_fill_random(bytes, sizeof(bytes));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  constexpr char hex[] = "0123456789abcdef";
+  char *out = id;
+  for (size_t index = 0; index < sizeof(bytes); ++index) {
+    if (index == 4 || index == 6 || index == 8 || index == 10) {
+      *out++ = '-';
+    }
+    *out++ = hex[bytes[index] >> 4];
+    *out++ = hex[bytes[index] & 0x0f];
+  }
+  *out = '\0';
+}
+
+bool OfflineSession::recover() {
+  if (!SD_MMC.exists(kSessions) && !SD_MMC.mkdir(kSessions)) {
+    return false;
+  }
+  File root = SD_MMC.open(kSessions);
+  if (!root || !root.isDirectory()) {
+    return false;
+  }
+  for (File entry = root.openNextFile(); entry; entry = root.openNextFile()) {
+    const char *id = entry.name();
+    if (!entry.isDirectory() || !validUuid(id, strlen(id))) {
+      continue;
+    }
+    char directory[kSessionPathSize];
+    char destination[kSessionPathSize];
+    snprintf(directory, sizeof(directory), "%s/%s", kSessions, id);
+    snprintf(destination, sizeof(destination), "%s/%s/manifest.json", kSessions, id);
+    if (SD_MMC.exists(destination)) {
+      continue;
+    }
+    if (!writeManifest(directory, id, "interrupted", "null", false, 0)) {
+      return false;
+    }
+    Serial.printf("SESSION recovered %s as interrupted\n", id);
+  }
+  return true;
+}
+
+bool OfflineSession::start() {
+  if (active()) {
+    return false;
+  }
+  char id[kUuidSize];
+  char directory[kSessionPathSize];
+  do {
+    makeUuid(id);
+    snprintf(directory, sizeof(directory), "%s/%s", kSessions, id);
+  } while (SD_MMC.exists(directory));
+  if (!SD_MMC.mkdir(directory)) {
+    return false;
+  }
+  char photos[kSessionPathSize];
+  snprintf(photos, sizeof(photos), "%s/%s/photos", kSessions, id);
+  if (!SD_MMC.mkdir(photos)) {
+    return false;
+  }
+  // A UUID directory without a finalized manifest is treated as interrupted on reboot.
+  memcpy(id_, id, sizeof(id_));
+  startedAt_ = millis();
+  photoCount_ = 0;
+  faulted_ = false;
+  Serial.printf("SESSION started %s\n", id_);
+  return true;
+}
+
+bool OfflineSession::end() {
+  if (!active()) {
+    return false;
+  }
+  char directory[kSessionPathSize];
+  char duration[16];
+  snprintf(directory, sizeof(directory), "%s/%s", kSessions, id_);
+  snprintf(duration, sizeof(duration), "%" PRIu32, offsetMs());
+  const char *status = faulted_ ? "interrupted" : "complete";
+  if (!writeManifest(directory, id_, status, duration, !faulted_, photoCount_)) {
+    return false;
+  }
+  Serial.printf("SESSION %s %s photos=%lu\n", status, id_, photoCount_);
+  id_[0] = '\0';
+  return true;
+}
+
+void OfflineSession::printStatus() const {
+  if (active()) {
+    Serial.printf("SESSION recording %s photos=%lu fault=%s\n",
+                  id_, photoCount_, faulted_ ? "yes" : "no");
+  } else {
+    Serial.println("SESSION idle");
+  }
+}
+
+void OfflineSession::photoPath(const char *id, const char *extension,
+                               char (&path)[kSessionPathSize]) const {
+  snprintf(path, sizeof(path), "%s/%s/photos/%s.%s", kSessions, id_, id, extension);
+}
+
+bool OfflineSession::recordPhoto(const char *id, const char *event, unsigned int burstIndex,
+                                 uint32_t offset, size_t width, size_t height, size_t bytes) {
+  char temporary[kSessionPathSize];
+  char destination[kSessionPathSize];
+  photoPath(id, "meta.tmp", temporary);
+  photoPath(id, "json", destination);
+  File file = SD_MMC.open(temporary, FILE_WRITE);
+  if (!file) {
+    return false;
+  }
+  size_t written = 0;
+  if (!append(file, written,
+      "{\"session_id\":\"%s\",\"event_id\":\"%s\",\"photo_id\":\"%s\","
+      "\"trigger_source\":\"manual\",\"offset_ms\":%" PRIu32 ",\"burst_index\":%u,"
+      "\"captured_at\":null,\"heart_rate_bpm\":null,\"baseline_bpm\":null,"
+      "\"width\":%zu,\"height\":%zu,\"bytes\":%zu}\n",
+      id_, event, id, offset, burstIndex, width, height, bytes) ||
+      !publish(file, temporary, destination, written)) {
+    return false;
+  }
+  ++photoCount_;
+  return true;
+}

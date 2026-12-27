@@ -21,6 +21,14 @@ See [hardware setup](docs/HARDWARE.md) before connecting and uploading. Once the
 
 Send `?` for status, `c` for one picture, `b` for a three-picture burst, and `u` to unmount. A saved image appears under `/pixelcam` on the card. After `u` confirms unmount, disconnect the board before moving the card to the Mac reader. Open the JPEG in Preview and confirm its dimensions with `sips -g pixelWidth -g pixelHeight /path/to/img000001.jpg`. Keep real photos in ignored `data/`.
 
+## Offline session bench controls
+
+Send `s` to start a session. Use `c` or `b` during the session and send `e` to explicitly end it. Then send `u` before disconnecting the board and moving the card to the Mac.
+
+Each session is stored under `/pixelcam/sessions/<session-id>/`. The `photos/` folder contains JPEGs and JSON metadata with the same photo ID as the filename. A burst shares one event ID, and each frame has its own photo ID. Manual captures have relative offsets and null wall-clock and heart-rate fields.
+
+On explicit end, `manifest.json` records the duration, status, expected photo IDs and count. On reboot, any session directory without a final manifest is marked interrupted and its files are preserved for inspection. A session with a capture or storage fault also ends as interrupted. The unmount command requires the active session to be ended first.
+
 [Alpha specification](docs/ALPHA_SPEC.md) · [Test status](docs/STATUS.md)
 
 ## Synthetic ingest client

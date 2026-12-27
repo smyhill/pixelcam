@@ -5,13 +5,15 @@
 #include <img_converters.h>
 #include <inttypes.h>
 
+#include "offline_session.h"
+
 namespace {
 constexpr char kPhotoDirectory[] = "/pixelcam";
 constexpr int kSdClockPin = 39;
 constexpr int kSdCommandPin = 38;
 constexpr int kSdDataPin = 40;
 constexpr uint32_t kBurstIntervalMs = 500;
-constexpr uint32_t kPowerBankIdleMs = 5 * 60 * 1000UL;
+constexpr uint32_t kPowerBankIdleMs = 10 * 1000UL;
 constexpr int kStatusLedPin = 48;
 constexpr char kPowerBankArm[] = "/pixelcam/power-bank.arm";
 constexpr char kPowerBankRunning[] = "/pixelcam/power-bank.running";
@@ -21,7 +23,9 @@ bool cameraReady = false;
 bool nativeJpeg = true;
 bool cardReady = false;
 bool cardMounted = false;
+bool sessionStorageReady = false;
 unsigned long photoNumber = 0;
+OfflineSession session;
 
 bool initCamera() {
   if (!psramFound()) {
@@ -103,14 +107,24 @@ bool mountCard() {
   return true;
 }
 
-bool saveJpeg(const uint8_t *data, size_t size, size_t width, size_t height) {
-  char destination[48];
-  char temporary[48];
-  do {
-    ++photoNumber;
-    snprintf(destination, sizeof(destination), "%s/img%06lu.jpg", kPhotoDirectory, photoNumber);
-    snprintf(temporary, sizeof(temporary), "%s/img%06lu.tmp", kPhotoDirectory, photoNumber);
-  } while (SD_MMC.exists(destination) || SD_MMC.exists(temporary));
+bool saveJpeg(const uint8_t *data, size_t size, size_t width, size_t height,
+              const char *event, unsigned int burstIndex, uint32_t offset) {
+  char destination[kSessionPathSize];
+  char temporary[kSessionPathSize];
+  char id[kUuidSize];
+  if (event) {
+    do {
+      makeUuid(id);
+      session.photoPath(id, "jpg", destination);
+      session.photoPath(id, "tmp", temporary);
+    } while (SD_MMC.exists(destination) || SD_MMC.exists(temporary));
+  } else {
+    do {
+      ++photoNumber;
+      snprintf(destination, sizeof(destination), "%s/img%06lu.jpg", kPhotoDirectory, photoNumber);
+      snprintf(temporary, sizeof(temporary), "%s/img%06lu.tmp", kPhotoDirectory, photoNumber);
+    } while (SD_MMC.exists(destination) || SD_MMC.exists(temporary));
+  }
 
   const uint32_t started = millis();
   File file = SD_MMC.open(temporary, FILE_WRITE);
@@ -131,12 +145,17 @@ bool saveJpeg(const uint8_t *data, size_t size, size_t width, size_t height) {
     SD_MMC.remove(temporary);
     return false;
   }
+  if (event && !session.recordPhoto(id, event, burstIndex, offset, width, height, size)) {
+    Serial.println("ERROR JPEG saved but photo metadata write failed");
+    return false;
+  }
   Serial.printf("SAVED %s %ux%u bytes=%u write_ms=%lu\n", destination, width, height,
                 size, static_cast<unsigned long>(millis() - started));
   return true;
 }
 
-bool encodeAndSave(camera_fb_t *frame) {
+bool encodeAndSave(camera_fb_t *frame, const char *event, unsigned int burstIndex,
+                   uint32_t offset) {
   uint8_t *encoded = nullptr;
   const uint8_t *data = frame->buf;
   size_t size = frame->len;
@@ -154,7 +173,7 @@ bool encodeAndSave(camera_fb_t *frame) {
                         data[size - 2] == 0xff && data[size - 1] == 0xd9;
   bool saved = false;
   if (complete) {
-    saved = saveJpeg(data, size, frame->width, frame->height);
+    saved = saveJpeg(data, size, frame->width, frame->height, event, burstIndex, offset);
   } else {
     Serial.println("ERROR incomplete JPEG frame");
   }
@@ -162,7 +181,7 @@ bool encodeAndSave(camera_fb_t *frame) {
   return saved;
 }
 
-bool captureFrame() {
+bool captureFrame(const char *event, unsigned int burstIndex) {
   const uint32_t started = millis();
   // Discard the queued frame so the saved image follows the command.
   camera_fb_t *previous = esp_camera_fb_get();
@@ -178,7 +197,8 @@ bool captureFrame() {
   Serial.printf("FRAME at_ms=%lu capture_ms=%lu free_psram_bytes=%" PRIu32 "\n",
                 static_cast<unsigned long>(millis()),
                 static_cast<unsigned long>(millis() - started), ESP.getFreePsram());
-  const bool saved = encodeAndSave(frame);
+  const uint32_t offset = event ? session.offsetMs() : 0;
+  const bool saved = encodeAndSave(frame, event, burstIndex, offset);
   esp_camera_fb_return(frame);
   return saved;
 }
@@ -188,13 +208,26 @@ void capture(unsigned int count) {
     Serial.println("ERROR capture unavailable; check board/card and reset");
     return;
   }
+  if (session.faulted() && session.active()) {
+    Serial.println("ERROR session has a capture fault; end it to preserve the partial session");
+    return;
+  }
+  char event[kUuidSize];
+  const char *sessionEvent = nullptr;
+  if (session.active()) {
+    makeUuid(event);
+    sessionEvent = event;
+  }
   const uint32_t started = millis();
   for (unsigned int index = 0; index < count; ++index) {
     const uint32_t due = index * kBurstIntervalMs;
     while (millis() - started < due) {
       delay(1);
     }
-    if (!captureFrame()) {
+    if (!captureFrame(sessionEvent, index)) {
+      if (sessionEvent) {
+        session.markFault();
+      }
       return;
     }
   }
@@ -210,7 +243,7 @@ void unmountCard() {
 }
 
 bool recordPowerBankCapture(const char *stage) {
-  if (!captureFrame()) {
+  if (!captureFrame(nullptr, 0)) {
     return false;
   }
   File log = SD_MMC.open(kPowerBankRunning, FILE_APPEND);
@@ -258,7 +291,8 @@ void printStatus() {
   if (cardReady) {
     Serial.printf("SD type=%u size_bytes=%llu\n", SD_MMC.cardType(), SD_MMC.cardSize());
   }
-  Serial.println("Commands: c capture, b 3-frame burst, u unmount microSD, ? status");
+  session.printStatus();
+  Serial.println("Commands: s start, e end, c capture, b 3-frame burst, u unmount, ? status");
 }
 }  // namespace
 
@@ -268,6 +302,10 @@ void setup() {
   Serial.println();
   cameraReady = initCamera();
   cardReady = mountCard();
+  sessionStorageReady = cardReady && session.recover();
+  if (cardReady && !sessionStorageReady) {
+    Serial.println("ERROR session storage recovery failed");
+  }
   printStatus();
   if (cardReady && SD_MMC.exists(kPowerBankArm)) {
     const bool passed = runPowerBankTest();
@@ -283,6 +321,16 @@ void loop() {
     return;
   }
   switch (Serial.read()) {
+    case 's':
+      if (!cameraReady || !cardReady || !sessionStorageReady || !session.start()) {
+        Serial.println("ERROR cannot start session; check camera/card or end the current session");
+      }
+      break;
+    case 'e':
+      if (!session.end()) {
+        Serial.println("ERROR cannot finalize session; check status and card");
+      }
+      break;
     case 'c':
       capture(1);
       break;
@@ -290,7 +338,11 @@ void loop() {
       capture(3);
       break;
     case 'u':
-      unmountCard();
+      if (session.active()) {
+        Serial.println("ERROR end the session before unmounting");
+      } else {
+        unmountCard();
+      }
       break;
     case '?':
       printStatus();

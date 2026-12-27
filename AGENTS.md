@@ -6,3 +6,4 @@
 - Keep private photos, real recipients and credentials out of Git. Store local artifacts under ignored data/.
 - Identify the exact board and serial port and confirm with Simon before the first firmware upload. Ask for physical work, destructive actions, paid services, real sends and public exposure.
 - Bench-test off the dog. Follow docs/HARDWARE.md for handling power and microSD.
+- Use short smoke-test intervals by default when they still exercise the behavior under test.
