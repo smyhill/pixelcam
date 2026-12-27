@@ -21,9 +21,12 @@
 | `img000003.jpg` | 34,193 | 388 | 276 | 30 |
 | `img000004.jpg` | 34,634 | 387 | 277 | 30 |
 
+- Built and flashed the marker-triggered USB power-bank bench test. The test firmware used 480,534 bytes of flash and 42,984 bytes of global memory. Mac USB flashing succeeded with flash verification. The FAT32 card was armed and ejected for the bank-only run.
+- The USB power-bank bench test passed. Simon powered the board from the bank alone and observed a later green completion light. The Mac read `power-bank.done` and decoded both 640×480 JPEGs directly from the microSD. The board logged `img000005.jpg` (32,923 bytes) at 2,036 ms and `img000006.jpg` (53,477 bytes) at 302,553 ms. The measured gap was 300.517 seconds in the same boot, with no auto-shutdown during that interval. Temperature, current draw and full battery runtime remain unmeasured.
+
 ### Next bench action
 
-The USB power-bank check remains pending. Eject the card from macOS before moving it back to the unpowered board. The build, upload and monitor commands used for this board are below. Reconfirm the serial path if the board has been reconnected.
+Start the offline session slice with explicit start/end and a durable manifest on microSD. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
 
 ```sh
 cd ~/Projects/pixelcam

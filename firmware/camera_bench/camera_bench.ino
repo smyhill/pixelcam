@@ -1,6 +1,7 @@
 #include <Arduino.h>
 #include <SD_MMC.h>
 #include <esp_camera.h>
+#include <esp32-hal-rgb-led.h>
 #include <img_converters.h>
 #include <inttypes.h>
 
@@ -10,6 +11,11 @@ constexpr int kSdClockPin = 39;
 constexpr int kSdCommandPin = 38;
 constexpr int kSdDataPin = 40;
 constexpr uint32_t kBurstIntervalMs = 500;
+constexpr uint32_t kPowerBankIdleMs = 5 * 60 * 1000UL;
+constexpr int kStatusLedPin = 48;
+constexpr char kPowerBankArm[] = "/pixelcam/power-bank.arm";
+constexpr char kPowerBankRunning[] = "/pixelcam/power-bank.running";
+constexpr char kPowerBankDone[] = "/pixelcam/power-bank.done";
 
 bool cameraReady = false;
 bool nativeJpeg = true;
@@ -194,6 +200,48 @@ void capture(unsigned int count) {
   }
 }
 
+void unmountCard() {
+  if (cardMounted) {
+    SD_MMC.end();
+    cardMounted = false;
+    cardReady = false;
+  }
+  Serial.println("SD unmounted; disconnect power before removing");
+}
+
+bool recordPowerBankCapture(const char *stage) {
+  if (!captureFrame()) {
+    return false;
+  }
+  File log = SD_MMC.open(kPowerBankRunning, FILE_APPEND);
+  if (!log) {
+    return false;
+  }
+  char line[80];
+  const int length = snprintf(line, sizeof(line), "%s uptime_ms=%lu file=img%06lu.jpg\n",
+                              stage, static_cast<unsigned long>(millis()), photoNumber);
+  const size_t written = log.print(line);
+  log.flush();
+  const bool success = length > 0 && written == static_cast<size_t>(length) &&
+                       !log.getWriteError();
+  log.close();
+  return success;
+}
+
+bool runPowerBankTest() {
+  if (!cameraReady || SD_MMC.exists(kPowerBankRunning) || SD_MMC.exists(kPowerBankDone) ||
+      !SD_MMC.rename(kPowerBankArm, kPowerBankRunning)) {
+    return false;
+  }
+  rgbLedWrite(kStatusLedPin, 0, 0, 16);
+  if (!recordPowerBankCapture("before")) {
+    return false;
+  }
+  rgbLedWrite(kStatusLedPin, 0, 0, 0);
+  delay(kPowerBankIdleMs);
+  return recordPowerBankCapture("after") && SD_MMC.rename(kPowerBankRunning, kPowerBankDone);
+}
+
 void printStatus() {
   Serial.printf("PIXELCAM bench chip=%s revision=%u flash_bytes=%" PRIu32
                 " psram_bytes=%" PRIu32 " camera=%s sd=%s\n",
@@ -221,6 +269,12 @@ void setup() {
   cameraReady = initCamera();
   cardReady = mountCard();
   printStatus();
+  if (cardReady && SD_MMC.exists(kPowerBankArm)) {
+    const bool passed = runPowerBankTest();
+    unmountCard();
+    rgbLedWrite(kStatusLedPin, passed ? 0 : 24, passed ? 24 : 0, 0);
+    Serial.println(passed ? "POWER BANK test complete" : "ERROR power bank test failed");
+  }
 }
 
 void loop() {
@@ -236,12 +290,7 @@ void loop() {
       capture(3);
       break;
     case 'u':
-      if (cardMounted) {
-        SD_MMC.end();
-        cardMounted = false;
-        cardReady = false;
-      }
-      Serial.println("SD unmounted; disconnect power before removing");
+      unmountCard();
       break;
     case '?':
       printStatus();

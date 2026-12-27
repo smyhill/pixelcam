@@ -15,3 +15,11 @@ The bench uses a 10 MHz XCLK and an OPI PSRAM framebuffer. It tries SVGA JPEG fi
 With USB power disconnected, check the camera connection and insert the included FAT32 card. Connect the board's USB-to-UART programming port with a data-capable USB cable. Compare `ls /dev/cu.*` before and after. Confirm the port and chip before the first upload. Disconnect power before reseating the camera or card. Use the board on a clean, nonconductive bench surface. Any later USB power bank test is bench-only. Wearable power and mounting remain open gates under the alpha spec.
 
 [Freenove board and USB guide](https://docs.freenove.com/projects/fnk0085/en/latest/fnk0085/codes/C/Preface.html) · [Freenove camera and SD reference](https://github.com/Freenove/Freenove_ESP32_S3_WROOM_Board/tree/main/C/Sketches/Sketch_07.3_Camera_SDcard)
+
+## USB power bank bench test
+
+Use a charged USB power bank on the bench. Power the Freenove through its USB programming connector with a normal 5 V USB supply from the bank. Leave the other USB port disconnected. Aim at a non-private subject and keep the bare board on a clean, nonconductive surface.
+
+With the card on the Mac, make sure previous `power-bank.running` and `power-bank.done` files have been archived before creating a new empty `pixelcam/power-bank.arm` file on the card. Eject the card, put it in the unpowered board, and connect the power bank. The firmware consumes the marker on boot, takes a photo, leaves the RGB LED off through a five-minute idle interval, and takes a second photo. It logs both filenames and their completion times in milliseconds since boot.
+
+Green means the firmware completed the test and unmounted the card. Red indicates failure. If the RGB LED never shows a completion color, allow six minutes from power-on before disconnecting and checking the card. Always disconnect the bank before removing the card. A `power-bank.done` log with two decodable images and at least 300,000 ms between checkpoints confirms the board stayed operational through the interval. A `.running` log indicates the test began and finalization did not complete.
