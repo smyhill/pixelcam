@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import UUID
@@ -9,6 +10,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
+from django.utils.dateparse import parse_datetime
 from PIL import Image
 
 from gallery.models import Album, Photo
@@ -48,13 +50,35 @@ def integer(value, label, upper=2**32 - 1):
     return value
 
 
-def stage_photo(source, staging, album, photo_id):
+def parse_capture_time(value):
+    if value is None:
+        return None
+    parsed = parse_datetime(value) if isinstance(value, str) else None
+    if parsed is None or parsed.utcoffset() is None:
+        raise ValueError("Invalid capture timestamp")
+    return parsed.astimezone(timezone.utc)
+
+
+def session_start(directory, manifest):
+    started = parse_capture_time(manifest.get("started_at"))
+    resolution = directory / "capture-time.json"
+    if started is None and resolution.is_file():
+        milliseconds = integer(read_json(resolution)["started_at_unix_ms"], "capture time", 253402300799999)
+        if milliseconds:
+            started = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=milliseconds)
+    return started
+
+
+def stage_photo(source, staging, album, photo_id, started):
     metadata = read_json(source / f"{photo_id}.json")
     if file_id(metadata["photo_id"]) != photo_id or file_id(metadata["session_id"]) != album.pk:
         raise ValueError(f"Photo or session ID differs in {photo_id}.json")
     if metadata["trigger_source"] != "manual":
         raise ValueError("This importer supports manual bench sessions")
     offset = integer(metadata["offset_ms"], "offset_ms", album.duration_ms)
+    captured = parse_capture_time(metadata.get("captured_at"))
+    if captured is None and started is not None:
+        captured = started + timedelta(milliseconds=offset)
     burst_index = integer(metadata["burst_index"], "burst_index", 2)
     raw = read_limited(source / f"{photo_id}.jpg", MAX_JPEG_BYTES)
     width, height = jpeg_dimensions(raw)
@@ -65,6 +89,7 @@ def stage_photo(source, staging, album, photo_id):
         id=photo_id, album=album, event_id=file_id(metadata["event_id"]),
         offset_ms=offset, burst_index=burst_index, width=width, height=height,
         byte_count=len(raw), sha256=hashlib.sha256(raw).hexdigest(),
+        device_metadata={"captured_at": captured.isoformat()} if captured else None,
     )
     with (staging / photo.filename).open("xb") as destination:
         destination.write(raw)
@@ -136,7 +161,8 @@ def import_session(directory, *, title=None):
     settings.PRIVATE_PHOTOS.mkdir(mode=0o700, parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".import-", dir=settings.PRIVATE_PHOTOS) as temporary:
         staging = Path(temporary)
-        photos = [stage_photo(source, staging, album, photo_id) for photo_id in photo_ids]
+        started = session_start(directory, manifest)
+        photos = [stage_photo(source, staging, album, photo_id, started) for photo_id in photo_ids]
         created = install_album(album, photos, staging)
     return album.pk, count, created
 

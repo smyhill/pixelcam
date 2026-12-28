@@ -2,6 +2,7 @@
 
 #include <SD_MMC.h>
 #include <esp_random.h>
+#include <esp_timer.h>
 #include <inttypes.h>
 
 namespace {
@@ -10,6 +11,12 @@ constexpr char kTelemetryFile[] = "heart-rate.csv";
 constexpr char kTelemetryHeader[] =
     "offset_ms,source,event,heart_rate_bpm,simulated_heart_rate_bpm,contact,"
     "sample_age_ms,simulation_at_ms,usable,triggered\n";
+
+struct SessionTiming {
+  uint64_t startedUptimeMs;
+  uint64_t startedUnixMs;
+  uint32_t durationMs;
+};
 
 void telemetryPath(const char *id, char (&path)[kSessionPathSize]) {
   snprintf(path, sizeof(path), "%s/%.36s/%s", kSessions, id, kTelemetryFile);
@@ -63,8 +70,16 @@ bool append(File &file, size_t &written, const char *format, Args... args) {
   return true;
 }
 
+bool appendTimestamp(File &file, size_t &written, const char *field, uint64_t unixMs) {
+  char timestamp[kCaptureTimestampSize];
+  if (formatCaptureTimestamp(unixMs, timestamp)) {
+    return append(file, written, ",\"%s\":\"%s\"", field, timestamp);
+  }
+  return append(file, written, ",\"%s\":null", field);
+}
+
 bool writeManifest(const char *directory, const char *id, const char *status,
-                   const char *duration, bool complete, unsigned long photoCount,
+                   const SessionTiming *timing, bool complete, unsigned long photoCount,
                    unsigned long telemetryCount = 0, bool autoSync = false) {
   char temporary[kSessionPathSize];
   char destination[kSessionPathSize];
@@ -75,10 +90,16 @@ bool writeManifest(const char *directory, const char *id, const char *status,
     return false;
   }
   size_t written = 0;
-  if (!append(file, written,
-      "{\"schema_version\":1,\"session_id\":\"%s\",\"status\":\"%s\","
-      "\"started_at\":null,\"ended_at\":null,\"duration_ms\":%s",
-      id, status, duration)) {
+  const uint64_t startedUnixMs = timing ? timing->startedUnixMs : 0;
+  if (!append(file, written, "{\"schema_version\":1,\"session_id\":\"%s\",\"status\":\"%s\"", id, status) ||
+      !appendTimestamp(file, written, "started_at", startedUnixMs) ||
+      !appendTimestamp(file, written, "ended_at", startedUnixMs ? startedUnixMs + timing->durationMs : 0)) {
+    return false;
+  }
+  if (timing ? !append(file, written, ",\"duration_ms\":%" PRIu32
+                       ",\"boot_id\":\"%s\",\"start_uptime_ms\":%" PRIu64,
+                       timing->durationMs, captureBootId(), timing->startedUptimeMs)
+             : !append(file, written, ",\"duration_ms\":null")) {
     return false;
   }
   char telemetry[kSessionPathSize];
@@ -150,6 +171,23 @@ void makeUuid(char (&id)[kUuidSize]) {
   *out = '\0';
 }
 
+const char *captureBootId() {
+  static char id[kUuidSize]{};
+  if (!id[0]) {
+    makeUuid(id);
+  }
+  return id;
+}
+
+uint64_t captureUptimeMs() {
+  return esp_timer_get_time() / 1000;
+}
+
+CaptureClock &deviceCaptureClock() {
+  static CaptureClock clock;
+  return clock;
+}
+
 bool OfflineSession::recover() {
   if (!SD_MMC.exists(kSessions) && !SD_MMC.mkdir(kSessions)) {
     return false;
@@ -170,7 +208,7 @@ bool OfflineSession::recover() {
     if (SD_MMC.exists(destination)) {
       continue;
     }
-    if (!writeManifest(directory, id, "interrupted", "null", false, 0)) {
+    if (!writeManifest(directory, id, "interrupted", nullptr, false, 0)) {
       return false;
     }
     Serial.printf("SESSION recovered %s as interrupted\n", id);
@@ -198,7 +236,8 @@ bool OfflineSession::start(bool autoSync) {
   }
   // A UUID directory without a finalized manifest is treated as interrupted on reboot.
   memcpy(id_, id, sizeof(id_));
-  startedAt_ = millis();
+  startedUptimeMs_ = captureUptimeMs();
+  startedUnixMs_ = deviceCaptureClock().unixMsAt(startedUptimeMs_);
   photoCount_ = 0;
   telemetryCount_ = 0;
   telemetryBytes_ = 0;
@@ -213,9 +252,8 @@ bool OfflineSession::end() {
     return false;
   }
   char directory[kSessionPathSize];
-  char duration[16];
   snprintf(directory, sizeof(directory), "%s/%s", kSessions, id_);
-  snprintf(duration, sizeof(duration), "%" PRIu32, offsetMs());
+  const SessionTiming timing{startedUptimeMs_, startedUnixMs_, offsetMs()};
   if (telemetryCount_) {
     char path[kSessionPathSize];
     telemetryPath(id_, path);
@@ -226,7 +264,7 @@ bool OfflineSession::end() {
     }
   }
   const char *status = faulted_ ? "interrupted" : "complete";
-  if (!writeManifest(directory, id_, status, duration, !faulted_, photoCount_,
+  if (!writeManifest(directory, id_, status, &timing, !faulted_, photoCount_,
                      telemetryCount_, autoSync_)) {
     return false;
   }
@@ -329,9 +367,9 @@ bool OfflineSession::recordPhoto(const char *id, const CaptureEvent &event, unsi
   if (!append(file, written,
       "{\"session_id\":\"%s\",\"event_id\":\"%s\",\"photo_id\":\"%s\","
       "\"trigger_source\":\"%s\",\"offset_ms\":%" PRIu32 ",\"burst_index\":%u,"
-      "\"captured_at\":null,"
       "\"width\":%zu,\"height\":%zu,\"bytes\":%zu",
-      id_, event.id, id, source, offset, burstIndex, width, height, bytes)) {
+      id_, event.id, id, source, offset, burstIndex, width, height, bytes) ||
+      !appendTimestamp(file, written, "captured_at", startedUnixMs_ ? startedUnixMs_ + offset : 0)) {
     return false;
   }
   if (event.heartRate && !event.simulated) {

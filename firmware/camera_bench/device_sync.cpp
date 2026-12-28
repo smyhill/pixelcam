@@ -11,9 +11,13 @@
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_random.h>
+#include <esp_sntp.h>
 #include <mbedtls/sha256.h>
+#include <sys/time.h>
 
 #include <memory>
+
+#include "offline_session.h"
 
 namespace {
 constexpr size_t kMaxJpegBytes = 3 * 1024 * 1024;
@@ -21,7 +25,7 @@ constexpr size_t kMaxTelemetryBytes = 512 * 1024;
 constexpr uint32_t kNetworkWaitMs = 12000;
 constexpr uint8_t kRequestAttempts = 4;
 constexpr uint32_t kInitialBackoffMs = 300;
-constexpr time_t kEarliestValidClock = 1735689600;  // 2025-01-01 UTC.
+constexpr time_t kEarliestValidClock = kEarliestCaptureUnixMs / 1000;
 constexpr char kSessions[] = "/pixelcam/sessions";
 constexpr uint32_t kAutoStartMs = 1500;
 constexpr uint32_t kAutoJoinWindowMs = 8000;
@@ -50,7 +54,7 @@ void joinHomeWiFi() {
   WiFi.begin(kSyncSsid, kSyncPassword);
 }
 
-bool connectNetwork() {
+bool connectNetwork(bool acquireCaptureTime = false) {
   if (!homeWiFiConnected()) {
     Serial.println("SYNC joining Wi-Fi");
     joinHomeWiFi();
@@ -60,12 +64,20 @@ bool connectNetwork() {
     }
     Serial.println("SYNC Wi-Fi connected");
   }
-  if (time(nullptr) >= kEarliestValidClock) {
+  if (time(nullptr) >= kEarliestValidClock &&
+      (!acquireCaptureTime || deviceCaptureClock().synchronized())) {
     return true;
   }
   configTime(0, 0, "pool.ntp.org", "time.apple.com");
   const uint32_t started = millis();
-  while (time(nullptr) < kEarliestValidClock && millis() - started < kNetworkWaitMs) {
+  while (millis() - started < kNetworkWaitMs) {
+    if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
+      timeval utc{};
+      if (gettimeofday(&utc, nullptr) == 0 && utc.tv_sec >= kEarliestValidClock &&
+          deviceCaptureClock().anchor(captureUptimeMs(), static_cast<uint64_t>(utc.tv_sec) * 1000 + utc.tv_usec / 1000)) {
+        return true;
+      }
+    }
     delay(100);
   }
   if (time(nullptr) < kEarliestValidClock) {
@@ -93,6 +105,58 @@ bool validId(const char *id) {
 bool readJson(const String &path, JsonDocument &document) {
   File file = SD_MMC.open(path, FILE_READ);
   return file && !deserializeJson(document, file);
+}
+
+bool readCaptureTime(const String &path, uint64_t &unixMs) {
+  JsonDocument stored;
+  if (!readJson(path, stored) || !stored["started_at_unix_ms"].is<uint64_t>()) {
+    return false;
+  }
+  unixMs = stored["started_at_unix_ms"].as<uint64_t>();
+  return !unixMs || (unixMs >= kEarliestCaptureUnixMs && unixMs <= kLatestCaptureUnixMs);
+}
+
+bool resolveCaptureTime(const String &folder, const JsonDocument &manifest, uint64_t &unixMs) {
+  if (!manifest["started_at"].isNull()) {
+    return true;
+  }
+  const String path = folder + "/capture-time.json";
+  if (SD_MMC.exists(path)) {
+    return readCaptureTime(path, unixMs);
+  }
+  const uint64_t uptimeMs = manifest["start_uptime_ms"].as<uint64_t>();
+  if (manifest["boot_id"] != captureBootId() || !manifest["start_uptime_ms"].is<uint64_t>() ||
+      uptimeMs > captureUptimeMs()) {
+    return true;
+  }
+  if (!deviceCaptureClock().synchronized() && !connectNetwork(true)) {
+    return false;
+  }
+  unixMs = deviceCaptureClock().unixMsAt(uptimeMs);
+
+  // Persist the answer, including unknown, before sending immutable metadata.
+  const String temporary = folder + "/capture-time.tmp";
+  File file = SD_MMC.open(temporary, FILE_WRITE);
+  if (!file) {
+    return false;
+  }
+  JsonDocument resolution;
+  resolution["started_at_unix_ms"] = unixMs;
+  const size_t written = serializeJson(resolution, file);
+  file.flush();
+  const bool saved = !file.getWriteError() && written == measureJson(resolution);
+  file.close();
+  uint64_t verified = 0;
+  return saved && readCaptureTime(temporary, verified) && verified == unixMs && SD_MMC.rename(temporary, path);
+}
+
+bool setCaptureTimestamp(JsonDocument &document, const char *field, uint64_t unixMs) {
+  char timestamp[kCaptureTimestampSize];
+  if (!formatCaptureTimestamp(unixMs, timestamp)) {
+    return false;
+  }
+  document[field] = String(timestamp);
+  return true;
 }
 
 String sessionFolder(const char *id) {
@@ -276,13 +340,17 @@ bool sha256Hex(const uint8_t *data, size_t size, char (&digest)[65]) {
   return true;
 }
 
-bool uploadPhoto(SyncTransport &transport, const String &folder, const char *id) {
+bool uploadPhoto(SyncTransport &transport, const String &folder, const char *id, uint64_t inferredStartMs) {
   if (!validId(id)) {
     return false;
   }
   const String base = folder + "/photos/" + id;
   JsonDocument metadata;
   if (!readJson(base + ".json", metadata)) {
+    return false;
+  }
+  if (inferredStartMs && (!metadata["offset_ms"].is<uint32_t>() ||
+      !setCaptureTimestamp(metadata, "captured_at", inferredStartMs + metadata["offset_ms"].as<uint32_t>()))) {
     return false;
   }
   File file = SD_MMC.open(base + ".jpg", FILE_READ);
@@ -358,7 +426,12 @@ bool uploadTelemetry(SyncTransport &transport, const String &folder, const Strin
 }
 
 bool transferSession(SyncTransport &transport, const String &folder, const char *id,
-                     JsonDocument &manifest) {
+                     JsonDocument &manifest, uint64_t inferredStartMs) {
+  if (inferredStartMs && (!manifest["duration_ms"].is<uint32_t>() ||
+      !setCaptureTimestamp(manifest, "started_at", inferredStartMs) ||
+      !setCaptureTimestamp(manifest, "ended_at", inferredStartMs + manifest["duration_ms"].as<uint32_t>()))) {
+    return false;
+  }
   JsonDocument registration;
   registration["session_id"] = id;
   registration["started_at"] = manifest["started_at"];
@@ -373,7 +446,7 @@ bool transferSession(SyncTransport &transport, const String &folder, const char 
     return false;
   }
   for (JsonVariantConst photo : manifest["expected_photo_ids"].as<JsonArrayConst>()) {
-    if (!uploadPhoto(transport, folder, photo.as<const char *>())) {
+    if (!uploadPhoto(transport, folder, photo.as<const char *>(), inferredStartMs)) {
       return false;
     }
   }
@@ -398,7 +471,9 @@ bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
 
   WiFi.persistent(false);
   SyncTransport transport(simulateDrop);
-  const bool transferred = transferSession(transport, folder, sessionId, manifest);
+  uint64_t inferredStartMs = 0;
+  const bool transferred = resolveCaptureTime(folder, manifest, inferredStartMs) &&
+                           transferSession(transport, folder, sessionId, manifest, inferredStartMs);
   WiFi.mode(WIFI_OFF);
   if (!transferred) {
     return false;

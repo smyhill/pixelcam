@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as utc
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -109,6 +109,35 @@ class DeviceApiTests(TestCase):
         self.assertTrue(Album.objects.get().ready)
         self.assertFalse(Album.objects.get().published)
         self.assertEqual(Photo.objects.get().file_path.read_bytes(), self.jpeg)
+
+    def test_short_offline_walk_keeps_capture_dates_through_sync_retries(self):
+        # The board acquired its first clock at home, eight seconds after this walk started.
+        started = datetime(2026, 11, 21, 22, 15, tzinfo=utc.utc)
+        self.registration["started_at"] = started.isoformat()
+        self.assertEqual(self.register().status_code, 201)
+        self.assertEqual(self.register().status_code, 200)
+        photo_ids = []
+        for index, offset in enumerate((100, 800, 1500)):
+            photo_id = str(uuid4())
+            photo_ids.append(photo_id)
+            captured = started + timedelta(milliseconds=offset)
+            metadata = {
+                **self.metadata, "photo_id": photo_id, "offset_ms": offset, "burst_index": index,
+                "trigger_source": "synthetic_hr", "captured_at": captured.isoformat(),
+                "simulated_heart_rate_bpm": 111, "simulated_baseline_bpm": 75, "simulation_at_ms": 36000,
+            }
+            self.assertEqual(self.upload(metadata=metadata).status_code, 201)
+            self.assertEqual(self.upload(metadata=metadata).status_code, 200)
+            self.assertEqual(Photo.objects.get(pk=photo_id).captured_at, captured)
+        manifest = {
+            **self.manifest, "ended_at": (started + timedelta(seconds=3)).isoformat(), "duration_ms": 3000,
+            "expected_photo_count": 3, "expected_photo_ids": photo_ids,
+        }
+        for _ in range(2):
+            self.assertEqual(self.post_json(self.complete_path, manifest).status_code, 200)
+        self.assertEqual(Album.objects.get().capture_time, started)
+        self.assertEqual(Transfer.objects.get().completion["ended_at"], manifest["ended_at"])
+        self.assertEqual(Photo.objects.count(), 3)
 
     def test_owner_sync_status_follows_upload_pause_resume_and_completion(self):
         owner = get_user_model().objects.create_superuser("owner")

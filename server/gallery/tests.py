@@ -69,6 +69,15 @@ class GalleryImportTests(TestCase):
         self.assertEqual(photo.album.title, "Bench test")
         self.assertEqual(photo.file_path.read_bytes(), self.image.read_bytes())
 
+    def test_card_import_recovers_capture_time_from_saved_clock_resolution(self):
+        started = datetime(2026, 11, 21, 22, 15, tzinfo=utc.utc)
+        (self.source / "capture-time.json").write_text(json.dumps({
+            "started_at_unix_ms": int(started.timestamp() * 1000),
+        }))
+        self.import_fixture()
+        self.assertIn("Already imported", self.import_fixture())
+        self.assertEqual(Photo.objects.get().captured_at, started + timedelta(milliseconds=10))
+
     def test_owner_can_rename_an_album_and_retry_keeps_the_title(self):
         self.import_fixture(title="Bench test")
         album = reverse("album", args=[self.session_id])

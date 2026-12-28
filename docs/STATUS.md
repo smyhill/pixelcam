@@ -317,3 +317,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The support thread in the Workspace inbox had no approval reply. The hosted no-send preflight passed with 1,700 credits.
 - With Simon's approval, attempted one live owner-only SMS using the existing private synthetic draft while automatic sending remained disabled. Textbelt rejected the request for a URL restriction and returned no message ID. The no-send preflight still reported 1,700 credits afterward.
+
+## Offline capture dates
+
+- The firmware records a boot ID and monotonic walk start. It records UTC on the card when the device has already synchronized, or uses the first home Wi-Fi clock from the same boot to recover start, end, and photo times during sync. The inferred answer is saved on microSD before upload, so retries and later reboots use identical metadata.
+- Older sessions and walks that lost an unanchored clock retain the labeled import date. The card importer uses either the recorded timestamps or the saved clock resolution. Elapsed capture and heart-rate offsets are preserved.
+- The pinned ESP32-S3 build, the native clock test, and 54 gallery and device API tests passed. A simulated three-second walk with three timed frames retained its dates through registration, photo, and completion retries. Physical board verification is tracked separately.

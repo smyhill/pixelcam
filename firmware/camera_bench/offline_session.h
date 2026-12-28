@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <optional>
 
+#include "capture_clock.h"
 #include "heart_rate_detector.h"
 
 constexpr size_t kUuidSize = 37;
@@ -26,6 +27,9 @@ struct HeartRateTelemetry {
 };
 
 void makeUuid(char (&id)[kUuidSize]);
+const char *captureBootId();
+uint64_t captureUptimeMs();
+CaptureClock &deviceCaptureClock();
 
 class OfflineSession {
  public:
@@ -40,7 +44,7 @@ class OfflineSession {
   void printStatus() const;
   bool recordTelemetry(const HeartRateTelemetry &row);
   bool readTelemetry(const char *id, Stream &output) const;
-  uint32_t offsetMs() const { return millis() - startedAt_; }
+  uint32_t offsetMs() const { return static_cast<uint32_t>(captureUptimeMs() - startedUptimeMs_); }
   void photoPath(const char *id, const char *extension, char (&path)[kSessionPathSize]) const;
   bool recordPhoto(const char *id, const CaptureEvent &event, unsigned int burstIndex,
                    uint32_t offset, size_t width, size_t height, size_t bytes);
@@ -48,7 +52,8 @@ class OfflineSession {
  private:
   char id_[kUuidSize]{};
   char lastCompleted_[kUuidSize]{};
-  uint32_t startedAt_ = 0;
+  uint64_t startedUptimeMs_ = 0;
+  uint64_t startedUnixMs_ = 0;
   unsigned long photoCount_ = 0;
   unsigned long telemetryCount_ = 0;
   size_t telemetryBytes_ = 0;
