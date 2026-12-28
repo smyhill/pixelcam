@@ -161,3 +161,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Added HTTPS settings, private media checks, hosted login throttling, and a Render Blueprint with one web service and a persistent disk. Django's deployment check reported no errors. The reviewed warnings cover account-based throttling and HSTS scope.
 - Validated the Blueprint against Render's schema. In a loopback simulation of Render's HTTPS proxy, Gunicorn accepted synthetic device uploads, anonymous image requests required sign-in, and the sibling worker completed two dry runs. Restarted against an independent SQLite and JPEG restore and verified the original access rules. Stopping the worker stopped the web process and caused the supervisor to exit with a failure.
 - Simon approved hosting with a 30 GB disk, bringing the base estimate to $14.50/month. The owner and `pixelcam.myhill.net` DNS setup are in [the hosting guide](HOSTING.md).
+
+## First live Render deploy
+
+- Render deployed `a826060` as a single web service at `https://pixelcam.onrender.com` with a 30 GB disk mounted at `/var/data`. The first migration completed and the Pixel Post dry-run worker started.
+- Verified the live HTTPS health check, the sign-in redirect, the secure CSRF cookie, HSTS, and rejection of a device request without a credential. The hosted owner account and custom domain are pending.
