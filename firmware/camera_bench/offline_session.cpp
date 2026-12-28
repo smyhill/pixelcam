@@ -207,7 +207,7 @@ void OfflineSession::photoPath(const char *id, const char *extension,
   snprintf(path, sizeof(path), "%s/%s/photos/%s.%s", kSessions, id_, id, extension);
 }
 
-bool OfflineSession::recordPhoto(const char *id, const char *event, unsigned int burstIndex,
+bool OfflineSession::recordPhoto(const char *id, const CaptureEvent &event, unsigned int burstIndex,
                                  uint32_t offset, size_t width, size_t height, size_t bytes) {
   char temporary[kSessionPathSize];
   char destination[kSessionPathSize];
@@ -220,10 +220,20 @@ bool OfflineSession::recordPhoto(const char *id, const char *event, unsigned int
   size_t written = 0;
   if (!append(file, written,
       "{\"session_id\":\"%s\",\"event_id\":\"%s\",\"photo_id\":\"%s\","
-      "\"trigger_source\":\"manual\",\"offset_ms\":%" PRIu32 ",\"burst_index\":%u,"
+      "\"trigger_source\":\"%s\",\"offset_ms\":%" PRIu32 ",\"burst_index\":%u,"
       "\"captured_at\":null,\"heart_rate_bpm\":null,\"baseline_bpm\":null,"
-      "\"width\":%zu,\"height\":%zu,\"bytes\":%zu}\n",
-      id_, event, id, offset, burstIndex, width, height, bytes) ||
+      "\"width\":%zu,\"height\":%zu,\"bytes\":%zu",
+      id_, event.id, id, event.simulated ? "synthetic_hr" : "manual",
+      offset, burstIndex, width, height, bytes)) {
+    return false;
+  }
+  if (event.simulated && !append(file, written,
+      ",\"simulated_heart_rate_bpm\":%u,\"simulated_baseline_bpm\":%u,"
+      "\"simulation_at_ms\":%" PRIu32,
+      event.simulated->bpm, event.simulated->baseline, event.simulated->atMs)) {
+    return false;
+  }
+  if (!append(file, written, "}\n") ||
       !publish(file, temporary, destination, written)) {
     return false;
   }

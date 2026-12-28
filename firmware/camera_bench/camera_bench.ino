@@ -27,6 +27,7 @@ bool cardMounted = false;
 bool sessionStorageReady = false;
 unsigned long photoNumber = 0;
 OfflineSession session;
+HeartRateDetector simulatedHeartRate;
 
 bool initCamera() {
   if (!psramFound()) {
@@ -109,7 +110,7 @@ bool mountCard() {
 }
 
 bool saveJpeg(const uint8_t *data, size_t size, size_t width, size_t height,
-              const char *event, unsigned int burstIndex, uint32_t offset) {
+              const CaptureEvent *event, unsigned int burstIndex, uint32_t offset) {
   char destination[kSessionPathSize];
   char temporary[kSessionPathSize];
   char id[kUuidSize];
@@ -146,7 +147,7 @@ bool saveJpeg(const uint8_t *data, size_t size, size_t width, size_t height,
     SD_MMC.remove(temporary);
     return false;
   }
-  if (event && !session.recordPhoto(id, event, burstIndex, offset, width, height, size)) {
+  if (event && !session.recordPhoto(id, *event, burstIndex, offset, width, height, size)) {
     Serial.println("ERROR JPEG saved but photo metadata write failed");
     return false;
   }
@@ -155,7 +156,7 @@ bool saveJpeg(const uint8_t *data, size_t size, size_t width, size_t height,
   return true;
 }
 
-bool encodeAndSave(camera_fb_t *frame, const char *event, unsigned int burstIndex,
+bool encodeAndSave(camera_fb_t *frame, const CaptureEvent *event, unsigned int burstIndex,
                    uint32_t offset) {
   uint8_t *encoded = nullptr;
   const uint8_t *data = frame->buf;
@@ -182,7 +183,7 @@ bool encodeAndSave(camera_fb_t *frame, const char *event, unsigned int burstInde
   return saved;
 }
 
-bool captureFrame(const char *event, unsigned int burstIndex) {
+bool captureFrame(const CaptureEvent *event, unsigned int burstIndex) {
   const uint32_t started = millis();
   // Discard the queued frame so the saved image follows the command.
   camera_fb_t *previous = esp_camera_fb_get();
@@ -204,7 +205,7 @@ bool captureFrame(const char *event, unsigned int burstIndex) {
   return saved;
 }
 
-void capture(unsigned int count) {
+void capture(unsigned int count, const HeartRateTrigger *simulated = nullptr) {
   if (!cameraReady || !cardReady) {
     Serial.println("ERROR capture unavailable; check board/card and reset");
     return;
@@ -213,11 +214,12 @@ void capture(unsigned int count) {
     Serial.println("ERROR session has a capture fault; end it to preserve the partial session");
     return;
   }
-  char event[kUuidSize];
-  const char *sessionEvent = nullptr;
+  CaptureEvent event;
+  const CaptureEvent *sessionEvent = nullptr;
   if (session.active()) {
-    makeUuid(event);
-    sessionEvent = event;
+    makeUuid(event.id);
+    event.simulated = simulated;
+    sessionEvent = &event;
   }
   const uint32_t started = millis();
   for (unsigned int index = 0; index < count; ++index) {
@@ -232,6 +234,30 @@ void capture(unsigned int count) {
       return;
     }
   }
+}
+
+void simulateHeartRate(const String &input) {
+  uint32_t atMs;
+  unsigned int bpm;
+  char contact;
+  char extra;
+  if (!session.active() ||
+      sscanf(input.c_str(), "%" SCNu32 " %u %c %c", &atMs, &bpm, &contact, &extra) != 3 ||
+      bpm > 300 || (contact != 'y' && contact != 'n' && contact != 'u')) {
+    Serial.println("ERROR synthetic HR requires a session and h <time_ms> <bpm> <y|n|u>");
+    return;
+  }
+  const HeartRateDecision result = simulatedHeartRate.sample(atMs, bpm, contact != 'n');
+  if (!result.accepted) {
+    Serial.println("ERROR synthetic heart-rate timestamps must increase");
+    return;
+  }
+  if (result.trigger.bpm) {
+    Serial.printf("SYNTHETIC HR trigger bpm=%u baseline=%u at_ms=%" PRIu32 "\n",
+                  result.trigger.bpm, result.trigger.baseline, result.trigger.atMs);
+    capture(3, &result.trigger);
+  }
+  Serial.printf("SYNTHETIC HR sample at_ms=%" PRIu32 "\n", atMs);
 }
 
 void unmountCard() {
@@ -293,7 +319,7 @@ void printStatus() {
     Serial.printf("SD type=%u size_bytes=%llu\n", SD_MMC.cardType(), SD_MMC.cardSize());
   }
   session.printStatus();
-  Serial.println("Commands: s start, e end, c capture, b burst, y [session UUID] sync, u unmount, ? status");
+  Serial.println("Commands: s start, e end, c capture, b burst, h synthetic HR, y sync, u unmount, ? status");
 }
 }  // namespace
 
@@ -335,7 +361,12 @@ void loop() {
     case 's':
       if (!cameraReady || !cardReady || !sessionStorageReady || !session.start()) {
         Serial.println("ERROR cannot start session; check camera/card or end the current session");
+      } else {
+        simulatedHeartRate = HeartRateDetector{};
       }
+      break;
+    case 'h':
+      simulateHeartRate(Serial.readStringUntil('\n'));
       break;
     case 'e':
       if (!session.end()) {

@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Replay a synthetic resting trace and rise on the Freenove over USB serial."""
+
+import argparse
+import csv
+from pathlib import Path
+import re
+from statistics import median
+import sys
+from time import monotonic
+
+from serial import Serial, SerialException
+
+
+def baseline_from_csv(path):
+    with path.open(newline="", encoding="utf-8") as source:
+        rows = list(csv.DictReader(source))
+    if not rows or any(row.get("source") != "simulated" for row in rows):
+        raise ValueError("Expected a CSV from log_heart_rate.py --simulate.")
+    readings = [
+        int(row["bpm"]) for row in rows
+        if row["event"] == "notification" and row["contact"] != "no"
+        and 0 < int(row["bpm"]) <= 300
+    ]
+    if len(readings) < 3:
+        raise ValueError("The CSV needs at least three valid simulated readings.")
+    return readings
+
+
+class Replay:
+    def __init__(self, port):
+        self.port = port
+        self.triggers = 0
+        self.photos = 0
+
+    def expect(self, pattern, timeout=10):
+        until = monotonic() + timeout
+        while monotonic() < until:
+            line = self.port.readline().decode("utf-8", errors="replace").strip()
+            if not line:
+                continue
+            if line.startswith("ERROR"):
+                raise ValueError(line)
+            if line.startswith("SYNTHETIC HR trigger"):
+                self.triggers += 1
+                print(line, flush=True)
+            elif line.startswith("SAVED "):
+                self.photos += 1
+                print(line, flush=True)
+            match = re.fullmatch(pattern, line)
+            if match:
+                return match
+        raise TimeoutError(f"Freenove did not report {pattern}.")
+
+    def send(self, text, response, timeout=10):
+        self.port.write((text + "\n").encode("ascii"))
+        self.port.flush()
+        return self.expect(response, timeout)
+
+    def sample(self, second, bpm, contact="y"):
+        at_ms = second * 1000
+        self.send(f"h {at_ms} {bpm} {contact}", f"SYNTHETIC HR sample at_ms={at_ms}")
+
+    def run(self, readings, sync):
+        rest = int(median(readings))
+        spike = min(300, max(rest + 20, (145 * rest + 99) // 100))
+        if spike < rest + 15 or 100 * spike < 130 * rest:
+            raise ValueError("The simulated baseline is too high for this rise fixture.")
+        self.send("?", r"SESSION idle")
+        session_id = self.send("s", r"SESSION started ([a-f0-9-]{36})")[1]
+        print(f"Session {session_id}: replaying simulated baseline then {spike} BPM.", flush=True)
+
+        for second in range(31):
+            self.sample(second, readings[second % len(readings)])
+        self.sample(31, spike, contact="n")
+        if self.triggers or self.photos:
+            raise ValueError("The board triggered during baseline or lost contact.")
+        for second in range(32, 54):
+            self.sample(second, spike)
+        if (self.triggers, self.photos) != (1, 3):
+            raise ValueError(f"Expected one trigger and three photos; got {self.triggers} and {self.photos}.")
+        self.send("e", rf"SESSION complete {session_id} photos=3")
+        print("Verified one three-photo burst with no repeat during sustained high BPM.", flush=True)
+        if sync:
+            self.send(f"y {session_id}", rf"SYNC complete {session_id}", timeout=60)
+            print("Synced the synthetic test session to the private local gallery.", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("csv", type=Path, help="CSV produced by log_heart_rate.py --simulate.")
+    parser.add_argument("--port", required=True, help="The Freenove's verified USB serial port.")
+    parser.add_argument("--sync", action="store_true", help="Sync to the configured local device API.")
+    args = parser.parse_args()
+    try:
+        readings = baseline_from_csv(args.csv)
+        port = Serial(port=None, baudrate=115200, timeout=0.25, write_timeout=2)
+        port.port = args.port
+        port.dtr = False
+        port.rts = False
+        port.open()
+        with port:
+            Replay(port).run(readings, args.sync)
+    except (OSError, ValueError, KeyError, SerialException) as error:
+        print(f"Replay failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

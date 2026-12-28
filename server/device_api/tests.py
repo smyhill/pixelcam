@@ -114,3 +114,22 @@ class DeviceApiTests(TestCase):
         self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 409)
         self.assertEqual(self.upload().status_code, 200)
         self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+
+    def test_synthetic_capture_keeps_simulated_values_separate(self):
+        self.assertEqual(self.register().status_code, 201)
+        metadata = {
+            **self.metadata,
+            "trigger_source": "synthetic_hr",
+            "simulated_heart_rate_bpm": 105,
+            "simulated_baseline_bpm": 75,
+            "simulation_at_ms": 34000,
+        }
+        self.assertEqual(self.upload(metadata={**metadata, "heart_rate_bpm": 105}).status_code, 400)
+        self.assertEqual(self.upload(metadata=metadata).status_code, 201)
+        self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+        self.assertEqual(self.upload(metadata=metadata).status_code, 200)
+        photo = Photo.objects.get()
+        self.assertEqual(photo.album.title, "Simulated heart-rate test")
+        self.assertFalse(photo.album.published)
+        self.assertIsNone(photo.device_metadata["heart_rate_bpm"])
+        self.assertEqual(photo.device_metadata["simulated_heart_rate_bpm"], 105)

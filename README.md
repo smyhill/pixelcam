@@ -100,3 +100,14 @@ When the strap arrives, the first hardware check is a short seated test on a per
 CSV files default to ignored `data/heart-rate/`. Logs distinguish simulated and live sources, include UTC and monotonic timestamps, and record contact status, RR intervals, disconnects, and optional activity notes. The one-second snapshots count a sample as fresh for up to three seconds while connected if BPM is nonzero and contact has not been reported lost. This is a logger coverage check. RSSI appears only on the initial advertisement row when available. The first strap test and the longer supervised Pixel feasibility test are separate checkpoints.
 
 [Bleak macOS backend](https://bleak.readthedocs.io/en/latest/backends/macos.html) · [Bluetooth Heart Rate Service](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/HRS_v1.0/out/en/index-en.html)
+
+### Simulated photo trigger on the Freenove
+
+With the sync firmware flashed and the microSD in the Freenove, use a CSV from the H10 simulator to drive the detector over USB serial.
+
+```sh
+.venv/bin/python tools/replay_heart_rate.py data/heart-rate/<simulated-csv> \
+  --port "<Freenove serial port>" --sync
+```
+
+The replay repeats valid readings to warm up the rolling baseline, injects a rise with lost contact, then holds the rise with contact. It advances simulated time without waiting between sensor samples. The detector uses its regular timing thresholds and the camera runs a real three-frame burst. The optional `--sync` sends that session to the local HTTPS API, which labels the draft **Simulated heart-rate test**. Recorded BPM fields remain empty and simulated rates are stored separately. The original photos stay on microSD.

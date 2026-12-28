@@ -171,16 +171,16 @@ def validated_metadata(body):
     captured_at = timestamp(body.get("captured_at"))
     source = body["trigger_source"]
     digest = body["sha256"]
-    if source not in ("hr", "manual") or not DIGEST_PATTERN.fullmatch(digest):
+    if source not in ("hr", "manual", "synthetic_hr") or not DIGEST_PATTERN.fullmatch(digest):
         raise ValueError
     heart_rate = body.get("heart_rate_bpm")
     baseline = body.get("baseline_bpm")
     for value in (heart_rate, baseline):
         if value is not None and integer(value, 300) == 0:
             raise ValueError
-    if source == "manual" and (heart_rate is not None or baseline is not None):
+    if source != "hr" and (heart_rate is not None or baseline is not None):
         raise ValueError
-    return {
+    metadata = {
         "session_id": str(uuid_field(body["session_id"])),
         "photo_id": str(uuid_field(body["photo_id"])),
         "event_id": str(uuid_field(body["event_id"])),
@@ -193,6 +193,17 @@ def validated_metadata(body):
         "motion_rms": optional_number(body.get("motion_rms"), 0, 1000),
         "sha256": digest,
     }
+    if source == "synthetic_hr":
+        simulated_hr = integer(body["simulated_heart_rate_bpm"], 300)
+        simulated_baseline = integer(body["simulated_baseline_bpm"], 300)
+        if not 0 < simulated_baseline < simulated_hr:
+            raise ValueError
+        metadata.update(
+            simulated_heart_rate_bpm=simulated_hr,
+            simulated_baseline_bpm=simulated_baseline,
+            simulation_at_ms=integer(body["simulation_at_ms"]),
+        )
+    return metadata
 
 
 def fingerprint(path):
@@ -310,5 +321,8 @@ def complete_session(request, device, session_id):
             transfer.save(update_fields=["completion"])
             transfer.album.duration_ms = duration
             transfer.album.ready = True
-            transfer.album.save(update_fields=["duration_ms", "ready"])
+            if any(photo.device_metadata["trigger_source"] == "synthetic_hr"
+                   for photo in photos.values()):
+                transfer.album.title = "Simulated heart-rate test"
+            transfer.album.save(update_fields=["duration_ms", "ready", "title"])
     return {"status": "complete", "session_id": str(session_id)}, 200

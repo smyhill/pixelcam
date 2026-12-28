@@ -54,6 +54,13 @@
 - Four logger tests passed. The nine-second simulated run produced five valid measurements, one malformed-packet event, one disconnect and four of nine fresh snapshots. The gaps and bad contact were injected to test logging. No Bluetooth scan, real sensor readings or wearable feasibility measurements were performed.
 - The strap has not arrived. The next hardware step is a 15-second seated test on Simon before any supervised fitting on Pixel.
 
+## Simulated heart-rate capture
+
+- Pushed Mac logger commit `b62c591` to `origin/main`.
+- Implemented and tested a rolling-median detector with a 30-second baseline warmup, sustained rise, cooldown and hysteresis. Native tests covered insufficient warmup, lost contact, stale samples and rearming.
+- Replayed valid readings from the simulator CSV and a controlled rise on the connected Freenove using an accelerated clock. The board triggered once at simulated 36 seconds (111 BPM versus a 75 BPM baseline), with no duplicate burst despite a sustained high rate.
+- The real bench session took 2.658 seconds. The board wrote three 640×480 JPEGs, spaced 700 ms apart, to microSD and synced them to a private local draft. All three files decoded and had one shared event ID. The metadata labels the trigger `synthetic_hr` and leaves the measured BPM fields empty. Physical H10 input remains untested.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
