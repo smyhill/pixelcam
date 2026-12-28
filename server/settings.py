@@ -22,6 +22,7 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "gallery",
+    "device_api",
 ]
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",

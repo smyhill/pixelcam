@@ -6,6 +6,7 @@
 #include <inttypes.h>
 
 #include "offline_session.h"
+#include "device_sync.h"
 
 namespace {
 constexpr char kPhotoDirectory[] = "/pixelcam";
@@ -292,7 +293,7 @@ void printStatus() {
     Serial.printf("SD type=%u size_bytes=%llu\n", SD_MMC.cardType(), SD_MMC.cardSize());
   }
   session.printStatus();
-  Serial.println("Commands: s start, e end, c capture, b 3-frame burst, u unmount, ? status");
+  Serial.println("Commands: s start, e end, c capture, b burst, y [session UUID] sync, u unmount, ? status");
 }
 }  // namespace
 
@@ -321,6 +322,16 @@ void loop() {
     return;
   }
   switch (Serial.read()) {
+    case 'y': {
+      String id = Serial.readStringUntil('\n');
+      id.trim();
+      if (session.active() || !cardReady) {
+        Serial.println("ERROR sync requires a mounted card and an ended session");
+      } else if (!syncCompletedSession(id.isEmpty() ? session.lastCompleted() : id.c_str())) {
+        Serial.println("ERROR sync incomplete; all session files remain on microSD");
+      }
+      break;
+    }
     case 's':
       if (!cameraReady || !cardReady || !sessionStorageReady || !session.start()) {
         Serial.println("ERROR cannot start session; check camera/card or end the current session");

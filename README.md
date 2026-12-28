@@ -48,12 +48,34 @@ Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are dra
 
 Run the gallery tests with `./tools/gallery test gallery`.
 
-## Synthetic ingest client
+## Local device sync
 
-The device API is planned. When it is available, set `PIXELCAM_DEVICE_TOKEN` to its test device token in the environment. The client generates three JPEGs, retries an upload, tests incomplete finalization, and completes the session twice.
+The gallery stays on loopback. A separate HTTPS listener serves the device API on the Mac's LAN address. Use the same 2.4 GHz compatible network for the Freenove and the Mac. The Freenove joins Wi-Fi only when asked to sync and verifies the development server certificate and hostname. Never copy the server's private key to the board.
 
 ```sh
-python3.12 -m venv .venv
-.venv/bin/python -m pip install Pillow==13.0.0
-.venv/bin/python tools/simulate_session.py --base-url http://127.0.0.1:8000
+umask 077
+mkdir -p data/device-tls
+lan_ip="$(ipconfig getifaddr en0)"
+openssl req -x509 -newkey rsa:2048 -nodes -days 365 -sha256 \
+  -subj '/CN=PixelCam Local Device API' \
+  -addext "subjectAltName=IP:$lan_ip,DNS:$lan_ip" -addext 'extendedKeyUsage=serverAuth' \
+  -keyout data/device-tls/server.key -out data/device-tls/server.crt
+printf 'https://%s:8443\n' "$lan_ip" > data/device-tls/origin
+./tools/gallery migrate
+./tools/gallery provision_device Freenove freenove-device.token
+./tools/gallery serve_device --host "$lan_ip" --port 8443 \
+  --cert data/device-tls/server.crt --key data/device-tls/server.key
+```
+
+Run `.venv/bin/python tools/configure-sync` in Terminal to supply Wi-Fi credentials locally, then build and flash. The generated firmware header and the credentials under `data/` are ignored by Git. If the Mac's IP changes, update the certificate and origin, then rebuild the device configuration.
+
+Record a session with `s`, `c` or `b`, and `e`. Send `y` followed by Enter to sync the last session ended since boot, or `y <session-id>` to select an older completed session. The originals stay on microSD. The gallery shows a draft only after the API verifies the entire manifest. A retry uses the same IDs.
+
+To run the synthetic HTTPS smoke test, create a separate simulator device and pass the trusted certificate to the client.
+
+```sh
+./tools/gallery provision_device Simulator simulator-device.token
+PIXELCAM_DEVICE_TOKEN="$(cat data/simulator-device.token)" \
+  .venv/bin/python tools/simulate_session.py --base-url "$(cat data/device-tls/origin)" \
+  --ca-file data/device-tls/server.crt
 ```

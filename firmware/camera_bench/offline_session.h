@@ -13,6 +13,7 @@ class OfflineSession {
   bool start();
   bool end();
   bool active() const { return id_[0] != '\0'; }
+  const char *lastCompleted() const { return lastCompleted_; }
   bool faulted() const { return faulted_; }
   void markFault() { faulted_ = true; }
   void printStatus() const;
@@ -23,6 +24,7 @@ class OfflineSession {
 
  private:
   char id_[kUuidSize]{};
+  char lastCompleted_[kUuidSize]{};
   uint32_t startedAt_ = 0;
   unsigned long photoCount_ = 0;
   bool faulted_ = false;

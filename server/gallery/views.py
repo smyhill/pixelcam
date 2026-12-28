@@ -10,7 +10,7 @@ from .models import Album, Photo
 
 
 def visible_albums(user):
-    albums = Album.objects.all()
+    albums = Album.objects.filter(ready=True)
     return albums if user.is_staff else albums.filter(published=True)
 
 

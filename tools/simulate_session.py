@@ -7,10 +7,11 @@ from hashlib import sha256
 from io import BytesIO
 import json
 import os
+import ssl
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
 from uuid import uuid4
 
 from PIL import Image, ImageDraw
@@ -69,8 +70,10 @@ def multipart(metadata, photo):
     return header + photo + tail, f"multipart/form-data; boundary={boundary}"
 
 
-def simulate(base_url, token):
-    opener = build_opener(RejectRedirects())
+def simulate(base_url, token, ca_file=None):
+    opener = build_opener(
+        RejectRedirects(), HTTPSHandler(context=ssl.create_default_context(cafile=ca_file))
+    )
 
     def post_json(path, body, status):
         return send(
@@ -137,23 +140,21 @@ def simulate(base_url, token):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base-url", default="http://127.0.0.1:8000")
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--ca-file", help="Trust the development API certificate for this run.")
     args = parser.parse_args()
     url = urlsplit(args.base_url)
     if (
         not url.hostname or url.username is not None or url.query or url.fragment
         or url.path not in ("", "/")
-        or not (
-            url.scheme == "https"
-            or (url.scheme == "http" and url.hostname in ("localhost", "127.0.0.1", "::1"))
-        )
+        or url.scheme != "https"
     ):
-        parser.error("Use an HTTPS origin or an HTTP loopback origin")
+        parser.error("Use an HTTPS origin")
     token = os.environ.get("PIXELCAM_DEVICE_TOKEN")
     if not token:
         parser.error("Set PIXELCAM_DEVICE_TOKEN")
     try:
-        session_id = simulate(args.base_url.rstrip("/"), token)
+        session_id = simulate(args.base_url.rstrip("/"), token, args.ca_file)
     except (URLError, OSError, ValueError) as error:
         print(f"Simulation failed: {error}", file=sys.stderr)
         return 1

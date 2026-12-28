@@ -8,6 +8,7 @@ class Album(models.Model):
     duration_ms = models.PositiveIntegerField()
     imported_at = models.DateTimeField(auto_now_add=True)
     published = models.BooleanField(default=False)
+    ready = models.BooleanField(default=True)
 
     class Meta:
         ordering = ["-imported_at", "id"]
@@ -34,6 +35,7 @@ class Photo(models.Model):
     height = models.PositiveIntegerField()
     byte_count = models.PositiveIntegerField()
     sha256 = models.CharField(max_length=64)
+    device_metadata = models.JSONField(null=True)
 
     class Meta:
         ordering = ["offset_ms", "burst_index", "id"]

@@ -1,5 +1,4 @@
 import hashlib
-from io import BytesIO
 import json
 import os
 from pathlib import Path
@@ -13,9 +12,8 @@ from django.db import IntegrityError, transaction
 from PIL import Image
 
 from gallery.models import Album, Photo
+from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
 
-MAX_JPEG_BYTES = 3 * 1024 * 1024
-MAX_PIXELS = 8_000_000
 PHOTO_FIELDS = ("id", "event_id", "offset_ms", "burst_index", "width", "height", "byte_count", "sha256")
 
 
@@ -58,11 +56,7 @@ def stage_photo(source, staging, album, photo_id):
     offset = integer(metadata["offset_ms"], "offset_ms", album.duration_ms)
     burst_index = integer(metadata["burst_index"], "burst_index", 2)
     raw = read_limited(source / f"{photo_id}.jpg", MAX_JPEG_BYTES)
-    with Image.open(BytesIO(raw)) as image:
-        if image.format != "JPEG" or image.width * image.height > MAX_PIXELS:
-            raise ValueError(f"Invalid JPEG for {photo_id}")
-        image.load()
-        width, height = image.size
+    width, height = jpeg_dimensions(raw)
     if (metadata["bytes"], metadata["width"], metadata["height"]) != (len(raw), width, height):
         raise ValueError(f"Size or dimensions differ for {photo_id}")
 
@@ -86,14 +80,6 @@ def validate_private_files(directory, photos):
         raw = read_limited(directory / photo.filename, MAX_JPEG_BYTES)
         if hashlib.sha256(raw).hexdigest() != photo.sha256:
             raise ValueError(f"Local image differs for {photo.pk}")
-
-
-def sync_directory(path):
-    descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        os.fsync(descriptor)
-    finally:
-        os.close(descriptor)
 
 
 def install_album(album, photos, staging):

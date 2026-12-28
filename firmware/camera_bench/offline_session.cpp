@@ -186,6 +186,9 @@ bool OfflineSession::end() {
     return false;
   }
   Serial.printf("SESSION %s %s photos=%lu\n", status, id_, photoCount_);
+  if (!faulted_) {
+    memcpy(lastCompleted_, id_, sizeof(lastCompleted_));
+  }
   id_[0] = '\0';
   return true;
 }

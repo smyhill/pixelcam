@@ -36,7 +36,16 @@
 
 - Pushed and verified the offline-session firmware commit `b093993` on public `origin/main`.
 - Started the Django 5.2 gallery on `127.0.0.1:8000` and imported the real completed four-photo session from the FAT32 card as an owner-visible draft. The second import found the existing album. All four originals and downloads served byte-for-byte matches to their microSD files after owner sign-in. Anonymous requests for the album, originals and downloads redirected to sign-in.
-- The SQLite database, originals and local credentials live under ignored `data/`. The interrupted session remains on the card. The device API, favorites and sync are pending.
+- The SQLite database, originals and local credentials live under ignored `data/`. The interrupted session remains on the card. Favorites are pending.
+
+## Local device sync
+
+- Pushed the two gallery commits (`8b60ea2` and `4c8af83`).
+- Started a LAN-only HTTPS device listener on port 8443. It requires a device bearer credential, rejects gallery routes, and stages each validated upload until the manifest is complete. Completed sessions appear as drafts in the loopback gallery.
+- The HTTPS simulator exercised first uploads, a duplicate photo, incomplete finalization and completion retries. Temporary synthetic albums were removed after testing. Gallery and API automated tests passed.
+- Added the Freenove `y` sync control. The firmware reads completed manifests and originals from microSD, connects to Wi-Fi for the transfer, checks the local HTTPS endpoint certificate and keeps the on-card files. Both the unprovisioned and Wi-Fi-enabled ESP32-S3 configurations built without warnings.
+- Flashed the provisioned board. It captured a three-photo, 1,967 ms session and uploaded its originals and manifest over Wi-Fi and HTTPS with the microSD still in the board. All three uploads returned 201 on the first sync and 200 on a repeat. The live gallery served three decodable 640×480 originals in one owner-visible draft named “Wi-Fi sync bench test.”
+- Device tokens, development TLS keys, Wi-Fi configuration and every captured image are ignored by Git.
 
 ### Next bench action
 

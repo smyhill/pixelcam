@@ -5,6 +5,7 @@
 __pycache__/
 .pytest_cache/
 .env
+sync_config.local.h
 data/
 *.jpg
 *.jpeg

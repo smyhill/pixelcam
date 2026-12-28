@@ -1,12 +1,13 @@
 from django.contrib import admin
 from django.contrib.auth import views as auth
-from django.urls import path
+from django.urls import include, path
 
 from gallery import views
 
 admin.site.site_header = "PixelCam administration"
 
 urlpatterns = [
+    path("api/v1/", include("device_api.urls")),
     path("", views.albums, name="albums"),
     path("albums/<uuid:album_id>/", views.album, name="album"),
     path("photos/<uuid:photo_id>/", views.photo_file, name="photo"),
