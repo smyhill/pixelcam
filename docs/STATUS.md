@@ -168,3 +168,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Verified the live HTTPS health check, the sign-in redirect, the secure CSRF cookie, HSTS, and rejection of a device request without a credential.
 - Created the hosted `simon` account, saved the owner binding in Render, and confirmed Simon set his password. Added the Porkbun CNAME from `pixelcam` to `pixelcam.onrender.com` and confirmed it on authoritative and public DNS. `render.yaml` now declares the custom domain so Blueprint syncs preserve it.
 - Render verified `pixelcam.myhill.net`, and a public HTTPS request validated the certificate for that hostname. Verified the health endpoint, HTTP-to-HTTPS redirect, sign-in page, secure CSRF cookie, and HSTS on the custom domain.
+
+## Freenove sync to the hosted gallery
+
+- Deployed canonical invite links and verified that an invite created through the Render hostname still uses `https://pixelcam.myhill.net/join/`. The test invite was rolled back without sending it.
+- Provisioned a separate hosted Freenove credential, built firmware with trusted Google Trust Services and Let's Encrypt roots, and flashed the verified board. The existing Wi-Fi settings were reused from ignored local configuration.
+- Ended a 3.211-second simulated walk. The board joined Wi-Fi and automatically uploaded one private draft with three 640×480 JPEGs and 54 simulated heart-rate rows. All three hosted JPEGs decoded, and the hosted CSV matched the microSD readback byte for byte. Verified that the album, images, and CSV require sign-in. No photos, telemetry, or credentials were committed.
