@@ -12,6 +12,7 @@ from django.db import IntegrityError, transaction
 from PIL import Image
 
 from gallery.models import Album, Photo
+from gallery.outbox import queue_owner_review
 from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
 
 PHOTO_FIELDS = ("id", "event_id", "offset_ms", "burst_index", "width", "height", "byte_count", "sha256")
@@ -101,6 +102,8 @@ def install_album(album, photos, staging):
         if existing is None:
             album.save(force_insert=True)
             Photo.objects.bulk_create(photos)
+            if photos:
+                queue_owner_review(album)
         return existing is None
 
 

@@ -57,6 +57,8 @@ Open **Preview Pixel Post** from an album page as staff to see the email and MMS
 
 Publishing an album with photos queues one local dry run per active viewer and selected channel. The worker builds email and MMS payloads in memory, retries temporary failures, and recovers unfinished jobs when their claims expire. The owner can see results under **Preview Pixel Post** and use **Process outbox** for manual processing or retry. Returning an album to draft or changing delivery preferences cancels pending work. Republishing can requeue eligible work while preserving completed dry runs.
 
+When device sync or a microSD import first makes an album with photos ready, Pixel Post queues one owner review text preview. Its link opens the private draft after owner sign-in. Publishing cancels a pending review text. Live text delivery requires a messaging provider.
+
 Start the dry-run worker with `./tools/gallery run_pixel_post_worker`. Use `--once` to process jobs that are currently due and exit. The worker uses `PUBLIC_BASE_URL` for album links and defaults to `http://127.0.0.1:8000`.
 
 Use **Invite a viewer** to create a one-use link that expires after seven days. The invitee can create an account and choose email, MMS, both, or neither. They can change their choices under **Delivery preferences**. Destinations are saved locally for future verification. An invite generated on the local gallery works on this Mac. Use the hosted gallery to invite viewers from other devices.

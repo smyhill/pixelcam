@@ -19,6 +19,7 @@ from django.views.decorators.csrf import csrf_exempt
 from PIL import Image
 
 from gallery.models import Album, Photo, SessionTelemetry
+from gallery.outbox import queue_owner_review
 from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
 from gallery.telemetry import MAX_TELEMETRY_BYTES, MAX_TELEMETRY_ROWS, parse_telemetry
 
@@ -377,4 +378,6 @@ def complete_session(request, device, session_id):
                    for photo in photos.values()):
                 transfer.album.title = "Simulated heart-rate test"
             transfer.album.save(update_fields=["duration_ms", "ready", "title"])
+            if photos:
+                queue_owner_review(transfer.album)
     return {"status": "complete", "session_id": str(session_id)}, 200

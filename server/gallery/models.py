@@ -90,6 +90,7 @@ class PixelPostDryRun(models.Model):
     class Channel(models.TextChoices):
         EMAIL = "email", "Email"
         MMS = "mms", "MMS"
+        REVIEW_SMS = "sms", "Owner review SMS"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"

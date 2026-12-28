@@ -1,13 +1,16 @@
 from datetime import timedelta
 from uuid import uuid4
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db import transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
 
 from .models import Album, DeliveryPreferences, PixelPostDryRun
-from .pixel_post import email_preview, message_context, preview_jpeg
+from .permissions import is_owner
+from .pixel_post import email_preview, message_context, owner_review_text, preview_jpeg
 
 
 CHANNEL_FIELDS = {
@@ -28,6 +31,12 @@ def _cancel_jobs(jobs):
     )
 
 
+def queue_owner_review(album):
+    owner = get_user_model().objects.filter(pk=settings.PIXELCAM_OWNER_USER_ID).first()
+    if owner is not None and is_owner(owner):
+        album.pixel_post_dry_runs.get_or_create(viewer=owner, channel=PixelPostDryRun.Channel.REVIEW_SMS)
+
+
 @transaction.atomic
 def set_album_publication(album_id, published):
     album = Album.objects.select_for_update().get(pk=album_id, ready=True)
@@ -39,6 +48,7 @@ def set_album_publication(album_id, published):
         _cancel_jobs(album.pixel_post_dry_runs)
         return
 
+    _cancel_jobs(album.pixel_post_dry_runs.filter(channel=PixelPostDryRun.Channel.REVIEW_SMS))
     photo = album.display_cover
     if photo is None:
         return
@@ -72,8 +82,12 @@ def update_delivery_preferences(user, destinations):
 
 
 def _eligible(job):
+    if not job.album.ready:
+        return False
+    if job.channel == PixelPostDryRun.Channel.REVIEW_SMS:
+        return not job.album.published and is_owner(job.viewer)
     preference = getattr(job.viewer, "deliverypreferences", None)
-    return (job.album.ready and job.album.published and job.viewer.is_active and not job.viewer.is_staff
+    return (job.album.published and job.viewer.is_active and not job.viewer.is_staff
             and preference is not None and bool(getattr(preference, CHANNEL_FIELDS[job.channel])))
 
 
@@ -121,6 +135,8 @@ def _finish_job(claimed, status, payload_bytes, retry_after):
 
 def _render_job(job, base_url):
     album_url = base_url.rstrip("/") + reverse("album", args=[job.album_id])
+    if job.channel == PixelPostDryRun.Channel.REVIEW_SMS:
+        return Status.COMPLETE, len(owner_review_text(album_url).encode())
     context = message_context(job.album, album_url)
     jpeg = preview_jpeg(job.photo, retry_io=True)
     if job.channel == PixelPostDryRun.Channel.EMAIL:
@@ -163,8 +179,13 @@ def process_next_dry_run(base_url, *, album_id=None):
 
 def run_album_dry_runs(album_id, base_url):
     with transaction.atomic():
-        album = Album.objects.select_for_update().get(pk=album_id, ready=True, published=True)
-        album.pixel_post_dry_runs.filter(status__in=MANUAL_RETRY).update(
+        album = Album.objects.select_for_update().get(pk=album_id, ready=True)
+        jobs = album.pixel_post_dry_runs.all()
+        if not album.published:
+            jobs = jobs.filter(channel=PixelPostDryRun.Channel.REVIEW_SMS)
+            if not jobs.exists():
+                raise Album.DoesNotExist
+        jobs.filter(status__in=MANUAL_RETRY).update(
             status=Status.QUEUED, attempts=0, next_attempt_at=timezone.now(),
         )
     while process_next_dry_run(base_url, album_id=album_id):

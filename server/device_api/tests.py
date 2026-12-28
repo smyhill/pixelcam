@@ -14,7 +14,8 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
-from gallery.models import Album, Photo, SessionTelemetry
+from gallery.models import Album, Photo, PixelPostDryRun, SessionTelemetry
+from gallery.outbox import process_next_dry_run
 from gallery.telemetry import COLUMNS
 
 from .models import Device
@@ -119,6 +120,34 @@ class DeviceApiTests(TestCase):
         self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 409)
         self.assertEqual(self.upload().status_code, 200)
         self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+
+    def test_completed_session_queues_one_private_owner_review_text(self):
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        viewer = users.create_user("viewer")
+        origin = "https://pixelcam.example.test"
+        preview = reverse("pixel_post", args=[self.session_id])
+        review_url = origin + reverse("album", args=[self.session_id])
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk, PUBLIC_BASE_URL=origin):
+            self.assertEqual(self.register().status_code, 201)
+            self.assertEqual(self.upload().status_code, 201)
+            self.assertFalse(PixelPostDryRun.objects.exists())
+            for _ in range(2):
+                self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+
+            job = PixelPostDryRun.objects.get()
+            self.assertEqual(job.channel, PixelPostDryRun.Channel.REVIEW_SMS)
+            self.assertEqual(job.viewer, owner)
+            self.assertTrue(process_next_dry_run(origin))
+            job.refresh_from_db()
+            self.assertEqual(job.status, PixelPostDryRun.Status.COMPLETE)
+            self.assertGreater(job.payload_bytes, len(review_url))
+
+            self.client.force_login(viewer)
+            self.assertEqual(self.client.get(preview).status_code, 403)
+            self.client.force_login(owner)
+            self.assertContains(self.client.get(preview), review_url)
 
     def test_synthetic_capture_keeps_simulated_values_separate(self):
         self.assertEqual(self.register().status_code, 201)

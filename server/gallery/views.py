@@ -1,5 +1,6 @@
 import csv
 
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest
@@ -12,7 +13,7 @@ from .forms import AlbumTitleForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
 from .permissions import is_owner
-from .pixel_post import email_preview, message_context, preview_jpeg
+from .pixel_post import email_preview, message_context, owner_review_text, preview_jpeg
 from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
 
 
@@ -132,6 +133,9 @@ def pixel_post(request, album_id, variant="page"):
         jobs = list(album.pixel_post_dry_runs.select_related("viewer").order_by("viewer__username", "channel"))
         context["outbox_jobs"] = jobs
         context["outbox_pending"] = any(job.status in (PixelPostDryRun.Status.QUEUED, *MANUAL_RETRY) for job in jobs)
+        if any(job.channel == PixelPostDryRun.Channel.REVIEW_SMS for job in jobs):
+            review_url = settings.PUBLIC_BASE_URL.rstrip("/") + reverse("album", args=[album.pk])
+            context["owner_review_sms"] = owner_review_text(review_url)
     return render(request, "gallery/pixel_post.html", context)
 
 
@@ -142,7 +146,7 @@ def run_pixel_post(request, album_id):
     if not is_owner(request.user):
         raise PermissionDenied
     try:
-        run_album_dry_runs(album_id, request.build_absolute_uri("/"))
+        run_album_dry_runs(album_id, settings.PUBLIC_BASE_URL)
     except Album.DoesNotExist as error:
         raise Http404 from error
     return redirect("pixel_post", album_id=album_id)

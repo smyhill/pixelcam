@@ -15,7 +15,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from PIL import Image
 
-from .models import Album, Photo, SessionTelemetry
+from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 
 
 class GalleryImportTests(TestCase):
@@ -83,6 +83,21 @@ class GalleryImportTests(TestCase):
         self.assertNotContains(self.client.get(album), "Rename album")
         self.assertEqual(self.client.post(album, {"title": "Changed"}).status_code, 403)
         self.assertEqual(Album.objects.get().title, "Saturday evening walk")
+
+    def test_import_queues_one_review_and_publishing_cancels_it(self):
+        owner = get_user_model().objects.create_superuser("owner")
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.import_fixture()
+            self.import_fixture()
+            job = PixelPostDryRun.objects.get()
+            self.assertEqual(job.channel, PixelPostDryRun.Channel.REVIEW_SMS)
+            self.assertEqual(job.status, PixelPostDryRun.Status.QUEUED)
+
+            self.client.force_login(owner)
+            url = reverse("album_publication", args=[self.session_id])
+            self.assertEqual(self.client.post(url, {"action": "publish"}).status_code, 302)
+            job.refresh_from_db()
+            self.assertEqual(job.status, PixelPostDryRun.Status.CANCELLED)
 
     def test_interrupted_and_corrupt_sessions_are_rejected(self):
         self.manifest["status"] = "interrupted"

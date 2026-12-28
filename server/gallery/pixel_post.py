@@ -8,6 +8,10 @@ from PIL import Image, ImageOps
 from .storage import MAX_JPEG_BYTES, MAX_PIXELS
 
 
+def owner_review_text(album_url):
+    return f"A new PixelCam album is ready for review.\n{album_url}\nReply STOP to opt out."
+
+
 def message_context(album, album_url):
     subject = "Pixel went for a walk!"
     email_intro = "Come see what Pixel saw along the way."
