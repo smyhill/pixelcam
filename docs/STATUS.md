@@ -237,3 +237,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The owner can favorite, hide, and restore draft photos from the cross-album viewer. Review keeps the current photo and Info panel open. Hidden photos stay in the owner's grid with a Hidden badge. Published photos open without review controls in Photos.
 - Passed 40 gallery and device API tests and five hosted settings tests. Verified favorite, hide, restore, and cross-album swipes at a phone-sized viewport using an isolated synthetic gallery.
 - Deployed `2e575fb` to Render. Verified the new viewer script and favorite, hide, and restore over HTTPS on `pixelcam.myhill.net`. Confirmed each edit only changed the selected photo and removed the synthetic fixtures and test session afterward.
+
+## Ready to Review queue
+
+- The owner's Albums homepage lists ready drafts newest first with visible and hidden photo counts. Review opens the first visible photo in the swipe viewer, or the first hidden photo if every photo is hidden. Drafts without photos open their album page. Published albums leave the queue.
+- Passed 41 gallery and device API tests and five hosted settings tests. Verified direct entry, swiping, hide and restore, counts, publication, and viewer access in a phone-sized browser with synthetic photos.

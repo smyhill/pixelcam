@@ -1,4 +1,5 @@
 from contextlib import closing
+from datetime import timedelta
 from email import policy
 from email.parser import BytesParser
 from io import BytesIO, StringIO
@@ -13,6 +14,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun, SessionTelemetry
@@ -98,6 +100,56 @@ class GalleryImportTests(TestCase):
             self.assertEqual(self.client.post(url, {"action": "publish"}).status_code, 302)
             job.refresh_from_db()
             self.assertEqual(job.status, PixelPostDryRun.Status.CANCELLED)
+
+    def test_ready_to_review_lists_only_ready_drafts_for_the_owner(self):
+        self.import_fixture(title="Older walk draft")
+        older = Album.objects.get(pk=self.session_id)
+        recent = Album.objects.create(id=uuid4(), title="Newest walk draft", duration_ms=1000)
+        empty = Album.objects.create(id=uuid4(), title="Photo-free draft", duration_ms=1000)
+        Album.objects.create(id=uuid4(), title="Still syncing", duration_ms=1000, ready=False)
+        published = Album.objects.create(id=uuid4(), title="Published walk", duration_ms=1000, published=True)
+        now = timezone.now()
+        Album.objects.filter(pk=recent.pk).update(imported_at=now)
+        Album.objects.filter(pk=older.pk).update(imported_at=now - timedelta(minutes=1))
+        Album.objects.filter(pk=empty.pk).update(imported_at=now - timedelta(minutes=2))
+        Photo.objects.bulk_create([
+            Photo(id=uuid4(), album=recent, event_id=uuid4(), offset_ms=100, burst_index=0,
+                  width=40, height=30, byte_count=25, sha256="0" * 64, is_hidden=is_hidden)
+            for is_hidden in (False, True, True)
+        ])
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        home = reverse("albums")
+        album = reverse("album", args=[recent.pk])
+        review = album + "?review=1"
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.assertRedirects(self.client.get(home), f"/accounts/login/?next={home}")
+            for user in (users.create_user("viewer"), users.create_superuser("other-admin")):
+                with self.subTest(user=user.username):
+                    self.client.force_login(user)
+                    page = self.client.get(home)
+                    self.assertNotContains(page, "Ready to Review")
+                    self.assertNotContains(page, review)
+                    self.assertEqual(self.client.get(review).status_code, 403)
+
+            self.client.force_login(owner)
+            page = self.client.get(home)
+            self.assertContains(page, "Ready to Review")
+            self.assertQuerySetEqual(page.context["drafts"], [recent, older, empty])
+            self.assertQuerySetEqual(page.context["albums"], [published])
+            self.assertContains(page, "1 visible · 2 hidden")
+            self.assertContains(page, f'href="{review}"')
+            self.assertContains(page, f'href="{reverse("album", args=[empty.pk])}"')
+            self.assertContains(page, "Open draft")
+            self.assertNotContains(page, "Still syncing")
+            self.assertContains(self.client.get(review), "data-open-on-load")
+            self.assertNotContains(self.client.get(album), "data-open-on-load")
+
+            publish = reverse("album_publication", args=[recent.pk])
+            self.assertRedirects(self.client.post(publish, {"action": "publish"}), album)
+            self.assertNotContains(self.client.get(home), review)
+            self.assertNotContains(self.client.get(review), "data-open-on-load")
 
     def test_interrupted_and_corrupt_sessions_are_rejected(self):
         self.manifest["status"] = "interrupted"

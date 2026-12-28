@@ -5,7 +5,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -57,11 +57,15 @@ def album_photo_context(album, user, photos, *, favorites_only):
 @login_required
 @require_safe
 def albums(request):
-    published_photos = Prefetch("photos", queryset=Photo.objects.filter(is_hidden=False), to_attr="visible_photo_list")
-    return render(
-        request, "gallery/albums.html",
-        {"albums": visible_albums(request.user).select_related("cover_photo").prefetch_related(published_photos)},
-    )
+    visible_covers = Prefetch("photos", queryset=Photo.objects.filter(is_hidden=False), to_attr="visible_photo_list")
+    albums = visible_albums(request.user).select_related("cover_photo").prefetch_related(visible_covers)
+    drafts = []
+    if is_owner(request.user):
+        drafts = albums.filter(published=False).annotate(
+            hidden_photo_count=Count("photos", filter=Q(photos__is_hidden=True)),
+        ).order_by("-imported_at", "id")
+        albums = albums.filter(published=True)
+    return render(request, "gallery/albums.html", {"albums": albums, "drafts": drafts})
 
 
 @never_cache
@@ -77,6 +81,9 @@ def photo_library(request):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def album(request, album_id):
+    open_photo_review = request.GET.get("review") == "1"
+    if open_photo_review and not is_owner(request.user):
+        raise PermissionDenied
     album_photos = Prefetch("photos", queryset=visible_photos(Photo.objects.all(), request.user))
     album = get_object_or_404(
         visible_albums(request.user).select_related("telemetry").prefetch_related(album_photos),
@@ -105,6 +112,7 @@ def album(request, album_id):
         **album_photo_context(album, request.user, album.photos.all(),
                               favorites_only=request.GET.get("photos") == "favorites"),
         "title_form": title_form, "telemetry": telemetry, "has_telemetry": has_telemetry,
+        "open_photo_review": open_photo_review and not album.published,
     })
 
 

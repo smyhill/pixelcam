@@ -85,6 +85,24 @@ p { line-height: 1.55; }
 .album-card img { aspect-ratio: 4 / 3; object-fit: cover; }
 .card-body, figcaption { padding: .9rem 1rem; }
 .card-body p { color: var(--muted); margin-block: .3rem .55rem; }
+.review-queue { margin-bottom: 1.75rem; }
+.review-queue ul { display: grid; gap: .5rem; list-style: none; margin: .65rem 0 0; padding: 0; }
+.review-queue a {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem;
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: .65rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+.review-queue img { width: 3rem; height: 3rem; object-fit: cover; border-radius: .35rem; }
+.review-queue-details { flex: 1; min-width: 0; }
+.review-queue h3 { margin: 0; overflow-wrap: anywhere; font: 500 1.2rem Georgia, serif; }
+.review-queue p { margin: .2rem 0 0; color: var(--muted); font-size: .9rem; }
+.review-queue-action { color: var(--accent); font-size: .9rem; text-decoration: underline; }
 figcaption { color: var(--muted); }
 .photo-caption { display: flex; justify-content: space-between; gap: .5rem; }
 .photo-review { margin-top: .65rem; }

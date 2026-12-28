@@ -1,6 +1,6 @@
 {% load static %}
   {% if photos %}
-    <dialog id="photo-viewer" class="photo-viewer" aria-label="Album photo viewer">
+    <dialog id="photo-viewer" class="photo-viewer" aria-label="Album photo viewer"{% if open_photo_review %} data-open-on-load{% endif %}>
       <div class="photo-viewer-header">
         <p class="photo-viewer-position" role="status"></p>
         <div class="photo-viewer-header-actions">

@@ -144,15 +144,19 @@ if (typeof photoViewer?.showModal === "function") {
     }
   }
 
+  function openPhoto(link) {
+    openerUrl = link.href;
+    if (errorMessage && !saving) errorMessage.hidden = true;
+    renderPhoto(links.indexOf(link));
+    photoViewer.showModal();
+  }
+
   gallery.addEventListener("click", (event) => {
     const link = event.target.closest(".photo-open");
     if (!link || event.defaultPrevented || event.button !== 0 ||
         event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
-    openerUrl = link.href;
-    if (errorMessage && !saving) errorMessage.hidden = true;
-    renderPhoto(links.indexOf(link));
-    photoViewer.showModal();
+    openPhoto(link);
   });
 
   if (favorite) {
@@ -214,4 +218,8 @@ if (typeof photoViewer?.showModal === "function") {
     const swiped = Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4;
     slideTo(swiped ? index - Math.sign(dx) : index, offset);
   });
+
+  if (photoViewer.hasAttribute("data-open-on-load")) {
+    openPhoto(links.find((link) => !link.hasAttribute("data-hidden")) ?? links[0]);
+  }
 }

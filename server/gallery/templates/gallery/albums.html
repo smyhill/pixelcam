@@ -3,6 +3,31 @@
 {% block content %}
   <h1>Albums</h1>
   {% include 'gallery/gallery_views.html' with current='albums' %}
+  {% if is_pixelcam_owner %}
+    <section class="review-queue" aria-labelledby="review-queue-heading">
+      <h2 id="review-queue-heading">Ready to Review</h2>
+      {% if drafts %}
+        <ul>
+          {% for draft in drafts %}
+            {% with cover=draft.display_cover visible_count=draft.visible_photo_list|length %}
+              <li>
+                <a href="{% url 'album' draft.pk %}{% if visible_count or draft.hidden_photo_count %}?review=1{% endif %}">
+                  {% if cover %}<img src="{% url 'photo_thumbnail' cover.pk %}" alt="" width="64" height="64" loading="lazy">{% endif %}
+                  <div class="review-queue-details">
+                    <h3>{{ draft.title }}</h3>
+                    <p>{{ visible_count }} visible · {{ draft.hidden_photo_count }} hidden</p>
+                  </div>
+                  <span class="review-queue-action">{% if visible_count or draft.hidden_photo_count %}Review photos{% else %}Open draft{% endif %}</span>
+                </a>
+              </li>
+            {% endwith %}
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>No drafts to review.</p>
+      {% endif %}
+    </section>
+  {% endif %}
   <div class="album-grid">
   {% for album in albums %}
     {% with cover=album.display_cover photo_count=album.visible_photo_list|length %}
@@ -18,7 +43,7 @@
       </a>
     {% endwith %}
   {% empty %}
-    <p>No albums to show yet.</p>
+    <p>{% if is_pixelcam_owner %}No published albums yet.{% else %}No albums to show yet.{% endif %}</p>
   {% endfor %}
   </div>
 {% endblock %}
