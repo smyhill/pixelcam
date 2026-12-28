@@ -15,8 +15,15 @@ struct HeartRateDecision {
   HeartRateTrigger trigger{};
 };
 
+struct HeartRateSensitivity {
+  uint16_t minimumBpm = 15;
+  uint16_t minimumPercent = 30;
+};
+
 class HeartRateDetector {
  public:
+  explicit HeartRateDetector(HeartRateSensitivity sensitivity = {}) : sensitivity_(sensitivity) {}
+
   HeartRateDecision sample(uint32_t atMs, uint16_t bpm, bool contact);
   void breakContinuity();
 
@@ -29,7 +36,9 @@ class HeartRateDetector {
   void expireBaseline(uint32_t atMs);
   void addBaseline(uint32_t atMs, uint16_t bpm);
   uint16_t baselineMedian() const;
+  bool risesAbove(uint16_t bpm, uint16_t baseline) const;
 
+  HeartRateSensitivity sensitivity_;
   std::array<Sample, 61> baseline_{};
   size_t first_ = 0;
   size_t count_ = 0;

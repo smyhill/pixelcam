@@ -10,16 +10,17 @@ constexpr uint32_t kFreshGapMs = 3000;
 constexpr uint32_t kSustainMs = 2000;
 constexpr uint32_t kCooldownMs = 15000;
 
-bool risesAbove(uint16_t bpm, uint16_t baseline) {
-  return bpm >= baseline + 15 && 100U * bpm >= 130U * baseline;
-}
-
 template <size_t Size>
 uint16_t median(std::array<uint16_t, Size> values, size_t count) {
   std::sort(values.begin(), values.begin() + count);
   return static_cast<uint16_t>((values[(count - 1) / 2] + values[count / 2]) / 2);
 }
 }  // namespace
+
+bool HeartRateDetector::risesAbove(uint16_t bpm, uint16_t baseline) const {
+  return bpm >= static_cast<uint32_t>(baseline) + sensitivity_.minimumBpm &&
+         100U * bpm >= (100U + sensitivity_.minimumPercent) * baseline;
+}
 
 void HeartRateDetector::expireBaseline(uint32_t atMs) {
   while (count_ && atMs - baseline_[first_].atMs > kBaselineWindowMs) {

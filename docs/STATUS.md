@@ -254,3 +254,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Added an owner-only streamed backup with an online SQLite snapshot and its referenced photos and telemetry. The archive excludes active sessions and environment credentials. Restore verifies the database and media checksums in a new data directory, with the original owner binding and gallery visibility settings.
 - Passed 44 gallery and device API tests, including the owner and CSRF gates, restored originals and telemetry, a failed integrity check, and preservation of an existing restore destination.
+- Restored a synthetic archive into a new Mac data directory and started a fresh Django process against it. Both accounts could sign in with their original passwords. The viewer could open the published photo but could not access the draft, the hidden photo, or the telemetry.
+
+## Heart-rate sensitivity replay report
+
+- Added an offline HTML report for Freenove telemetry and Mac logger CSVs. It runs the firmware's native detector, compares the current thresholds with alternative BPM and percentage rises, and shows predicted burst times and baselines. The firmware defaults are unchanged.
+- The generated trace produced bursts at 83 and 129 seconds with the current thresholds, 37, 83, and 129 seconds with the more sensitive thresholds, and 129 seconds with the less sensitive thresholds. Contact loss produced no burst. Native detector tests and the ESP32-S3 firmware build passed. The board was not flashed.

@@ -153,6 +153,17 @@ The board appends heart-rate rows to `/pixelcam/sessions/<session-id>/heart-rate
 
 Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Use `--auto-sync` to exercise the automatic upload path. The album shows a heart-rate chart and an authenticated CSV download. Simulated sessions use the virtual clock for the chart and label it separately from the photo capture offsets. Synced CSVs are private files under ignored `data/telemetry/`.
 
+### Compare heart-rate sensitivity on the Mac
+
+Run the offline report with the Mac's C++ command-line tools installed. It compiles the Freenove detector locally, then compares the current firmware with more and less sensitive thresholds on the same input. The report shows predicted burst times, each trigger's smoothed heart rate and baseline, and any bursts recorded in the Freenove CSV. It uses the elapsed times available in the recording.
+
+```sh
+.venv/bin/python tools/heart_rate_report.py --demo --output data/heart-rate/demo-report.html
+.venv/bin/python tools/heart_rate_report.py data/heart-rate/walk.csv --output data/heart-rate/walk-report.html
+```
+
+A Freenove telemetry download or a Mac logger CSV works as input. To compare your own thresholds, add `--profile "Moderate rise" 12 25` for a rise of at least 12 BPM and 25 percent. Keep reports from actual walks private alongside their CSVs. Replay never changes the board's settings.
+
 ### Direct Polar H10 connection
 
 When the sensor arrives, use its printed sensor ID with the Freenove serial monitor. The Mac's Bluetooth UUID is specific to the Mac. Send `p <sensor-id>` to save the ID on the board and `r` to start an H10 session. The Freenove looks for the matching Polar H10 name and subscribes to the standard Heart Rate Measurement characteristic. Only that configured target is retried on disconnect. Use `e` to end. The board stops the Polar receiver before it attempts automatic sync. Send `p -` while idle to clear the saved ID.
