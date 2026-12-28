@@ -18,9 +18,16 @@
           {% if album.published %}
             <button class="secondary" type="submit" name="action" value="unpublish">Return to draft</button>
           {% else %}
+            {% if has_telemetry %}
+              <fieldset class="telemetry-sharing">
+                <legend>Heart-rate sharing</legend>
+                <label><input type="checkbox" name="share_telemetry_chart"{% if album.share_telemetry_chart %} checked{% endif %}> Show the chart and photo heart-rate details to viewers</label>
+                <label><input type="checkbox" name="share_telemetry_csv"{% if album.share_telemetry_csv %} checked{% endif %}> Allow viewers to download the CSV</label>
+              </fieldset>
+            {% endif %}
             <button class="primary" type="submit" name="action" value="publish"
                     aria-describedby="publish-help">Publish album</button>
-            <p id="publish-help">Share with signed-in viewers{% if has_telemetry %}, including heart-rate telemetry{% endif %}. Queue Pixel Post dry runs for viewers who opted in.</p>
+            <p id="publish-help">Share with signed-in viewers. Queue Pixel Post dry runs for viewers who opted in.</p>
           {% endif %}
         </form>
       {% endif %}
@@ -38,29 +45,19 @@
       <a href="{% url 'pixel_post' album.pk %}">Preview Pixel Post</a>
     </div>
   {% endif %}
-  {% if telemetry %}
+  {% if telemetry or can_download_telemetry %}
     <section class="telemetry-card" aria-labelledby="telemetry-title">
       <div class="telemetry-heading">
-        <h2 id="telemetry-title">{% if telemetry.source == "simulated" %}Simulated heart rate{% else %}Heart rate{% endif %}</h2>
-        <a href="{% url 'telemetry' album.pk %}">Download CSV</a>
+        <h2 id="telemetry-title">{% if telemetry.source == "simulated" %}Simulated heart rate{% elif telemetry %}Heart rate{% else %}Heart-rate data{% endif %}</h2>
+        {% if can_download_telemetry %}<a href="{% url 'telemetry' album.pk %}">Download CSV</a>{% endif %}
       </div>
-      <p>{{ telemetry.row_count }} telemetry rows
-        {% if telemetry.minimum is not None %} · {{ telemetry.minimum }}–{{ telemetry.maximum }} BPM{% endif %}
-        · {{ telemetry.triggers }} burst trigger{{ telemetry.triggers|pluralize }}</p>
-      {% if telemetry.minimum is not None %}
-        <canvas id="telemetry-chart" class="telemetry-chart" role="img"
-                aria-label="Heart rate in BPM over {% if telemetry.source == 'simulated' %}simulated {% endif %}elapsed time"></canvas>
-        <div class="telemetry-caption">
-          <span>{% if telemetry.source == "simulated" %}Simulated{% else %}Session{% endif %} elapsed time (seconds)</span>
-          {% if telemetry.triggers %}<span><span class="trigger-key" aria-hidden="true"></span> Burst trigger</span>{% endif %}
-        </div>
-        {{ telemetry.points|json_script:"telemetry-points" }}
-        <script src="{% static 'gallery/telemetry.js' %}" defer></script>
-      {% else %}
-        <p>No usable readings were recorded.</p>
+      {% if telemetry %}
+        {% include 'gallery/telemetry_chart.html' %}
+      {% elif show_telemetry_chart %}
+        <p>Heart-rate telemetry is temporarily unavailable.</p>
       {% endif %}
     </section>
-  {% elif has_telemetry %}
+  {% elif show_telemetry_chart %}
     <p class="album-meta">Heart-rate telemetry is temporarily unavailable.</p>
   {% endif %}
   <div id="album-photos" data-photo-gallery tabindex="-1">{% include "gallery/album_photos.html" %}</div>

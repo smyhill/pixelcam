@@ -176,16 +176,20 @@ def album(request, album_id):
         title_form = AlbumTitleForm(instance=album)
     telemetry = None
     has_telemetry = hasattr(album, "telemetry")
-    if has_telemetry:
+    show_telemetry_chart = has_telemetry and (request.user.is_staff or album.share_telemetry_chart)
+    can_download_telemetry = has_telemetry and (request.user.is_staff or album.share_telemetry_csv)
+    if show_telemetry_chart:
         try:
             with album.telemetry.file_path.open("rb") as source:
-                telemetry = chart_data(*parse_telemetry(source.read(MAX_TELEMETRY_BYTES + 1)))
+                kind, readings = parse_telemetry(source.read(MAX_TELEMETRY_BYTES + 1))
+            telemetry = chart_data(kind, readings, album.photos.all())
         except (OSError, ValueError, csv.Error):
             pass
     return render(request, "gallery/album.html", {
         **album_photo_context(album, request.user, album.photos.all(),
                               favorites_only=request.GET.get("photos") == "favorites"),
         "title_form": title_form, "telemetry": telemetry, "has_telemetry": has_telemetry,
+        "show_telemetry_chart": show_telemetry_chart, "can_download_telemetry": can_download_telemetry,
         "open_photo_review": open_photo_review and not album.published,
     })
 
@@ -199,8 +203,12 @@ def album_publication(request, album_id):
     action = request.POST.get("action")
     if action not in {"publish", "unpublish"}:
         return HttpResponseBadRequest("Unknown publication action.")
+    published = action == "publish"
+    telemetry_sharing = tuple(request.POST.get(field) == "on" for field in (
+        "share_telemetry_chart", "share_telemetry_csv",
+    )) if published else None
     try:
-        set_album_publication(album_id, published=action == "publish")
+        set_album_publication(album_id, published, telemetry_sharing=telemetry_sharing)
     except Album.DoesNotExist as error:
         raise Http404 from error
     return redirect("album", album_id=album_id)
@@ -344,8 +352,11 @@ def photo_thumbnail(request, photo_id):
 @login_required
 @require_safe
 def telemetry_file(request, album_id):
+    albums = visible_albums(request.user)
+    if not request.user.is_staff:
+        albums = albums.filter(share_telemetry_csv=True)
     telemetry = get_object_or_404(
-        SessionTelemetry, pk=album_id, album__in=visible_albums(request.user),
+        SessionTelemetry, pk=album_id, album__in=albums,
     )
     try:
         source = telemetry.file_path.open("rb")

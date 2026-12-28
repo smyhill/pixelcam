@@ -11,8 +11,10 @@
       <dt>Session time</dt><dd>+{{ photo.offset_seconds|floatformat:1 }} s</dd>
       <dt>Image</dt><dd>{{ photo.width }} × {{ photo.height }} px · {{ photo.byte_count|filesizeformat }}</dd>
       {% if details.trigger %}<dt>Trigger</dt><dd>{{ details.trigger }}</dd>{% endif %}
-      {% if details.bpm %}<dt>{% if details.simulated %}Simulated heart rate{% else %}Heart rate{% endif %}</dt><dd>{{ details.bpm }} BPM</dd>{% endif %}
-      {% if details.baseline %}<dt>{% if details.simulated %}Simulated baseline{% else %}Baseline{% endif %}</dt><dd>{{ details.baseline }} BPM</dd>{% endif %}
+      {% if user.is_staff or photo.album.share_telemetry_chart %}
+        {% if details.bpm %}<dt>{% if details.simulated %}Simulated heart rate{% else %}Heart rate{% endif %}</dt><dd>{{ details.bpm }} BPM</dd>{% endif %}
+        {% if details.baseline %}<dt>{% if details.simulated %}Simulated baseline{% else %}Baseline{% endif %}</dt><dd>{{ details.baseline }} BPM</dd>{% endif %}
+      {% endif %}
     </dl>
   </template>
 {% endwith %}

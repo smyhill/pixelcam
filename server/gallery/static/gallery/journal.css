@@ -35,6 +35,10 @@ p { line-height: 1.55; }
 .album-review { display: grid; gap: .85rem; margin-bottom: 1.5rem; }
 .publication-form, .photo-review { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
 .publication-form p { margin: 0; color: var(--muted); font-size: .9rem; }
+.telemetry-sharing { flex-basis: 100%; min-width: 0; margin: 0; padding: .65rem .85rem; border: 1px solid var(--edge); border-radius: .5rem; }
+.telemetry-sharing legend { padding-inline: .3rem; font-weight: 650; }
+.telemetry-sharing label { display: flex; align-items: baseline; gap: .55rem; margin: 0; padding: .2rem 0; font-size: .9rem; font-weight: 400; }
+.telemetry-sharing input { accent-color: var(--accent); }
 .rename-album { max-width: 27rem; }
 .rename-album summary { color: var(--accent); cursor: pointer; }
 .rename-album form { margin-top: .75rem; }
@@ -57,6 +61,8 @@ p { line-height: 1.55; }
 .telemetry-chart { display: block; width: 100%; height: clamp(9rem, 25vw, 13rem); }
 .telemetry-caption { color: var(--muted); font-size: .85rem; }
 .trigger-key { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: #a34e25; }
+.telemetry-bursts { display: grid; gap: .2rem; margin: .65rem 0 0; padding-left: 1.2rem; font-size: .9rem; }
+.telemetry-bursts a { display: inline-flex; align-items: center; min-height: 2.75rem; }
 .draft {
   display: inline-block;
   padding: .2rem .65rem;

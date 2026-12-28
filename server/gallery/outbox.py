@@ -42,12 +42,16 @@ def queue_owner_review(album):
 
 
 @transaction.atomic
-def set_album_publication(album_id, published):
+def set_album_publication(album_id, published, *, telemetry_sharing=None):
     album = Album.objects.select_for_update().get(pk=album_id, ready=True)
     if album.published == published:
         return
     album.published = published
-    album.save(update_fields=["published"])
+    update_fields = ["published"]
+    if published and telemetry_sharing is not None:
+        album.share_telemetry_chart, album.share_telemetry_csv = telemetry_sharing
+        update_fields += ["share_telemetry_chart", "share_telemetry_csv"]
+    album.save(update_fields=update_fields)
     if not published:
         _cancel_jobs(album.pixel_post_dry_runs)
         return

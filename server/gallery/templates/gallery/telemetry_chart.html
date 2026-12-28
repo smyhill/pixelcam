@@ -1,0 +1,30 @@
+{% load static %}
+<p>{{ telemetry.row_count }} telemetry rows
+  {% if telemetry.minimum is not None %} · {{ telemetry.minimum }}–{{ telemetry.maximum }} BPM{% endif %}
+  · {{ telemetry.bursts|length }} burst trigger{{ telemetry.bursts|length|pluralize }}</p>
+{% if telemetry.minimum is not None %}
+  <canvas id="telemetry-chart" class="telemetry-chart" role="img"
+          aria-label="Heart rate in BPM over {% if telemetry.source == 'simulated' %}simulated {% endif %}elapsed time"></canvas>
+  <div class="telemetry-caption">
+    <span>{% if telemetry.source == "simulated" %}Simulated{% else %}Session{% endif %} elapsed time (seconds)</span>
+    {% if telemetry.bursts %}<span><span class="trigger-key" aria-hidden="true"></span> Burst trigger</span>{% endif %}
+    {% if telemetry.has_gaps %}<span>Gaps indicate missing or unusable readings.</span>{% endif %}
+  </div>
+  {% if telemetry.bursts %}
+    <ul class="telemetry-bursts">
+      {% for burst in telemetry.bursts %}
+        <li>
+          {% if burst.photo_id %}
+            <a data-trigger-point="{{ burst.point }}" href="{% if favorites_only %}{% url 'album' album.pk %}{% endif %}#photo-{{ burst.photo_id }}">View burst photos at {{ burst.seconds|floatformat:"-3" }} s</a>
+          {% else %}
+            {{ burst.seconds|floatformat:"-3" }} s · No photos available
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {{ telemetry.points|json_script:"telemetry-points" }}
+  <script src="{% static 'gallery/telemetry.js' %}" defer></script>
+{% else %}
+  <p>No usable readings were recorded.</p>
+{% endif %}

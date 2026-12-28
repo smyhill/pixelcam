@@ -4,10 +4,14 @@ const canvas = document.getElementById("telemetry-chart");
 const points = JSON.parse(document.getElementById("telemetry-points").textContent);
 const values = points.filter(([, bpm]) => bpm !== null).map(([, bpm]) => bpm);
 const ctx = canvas.getContext("2d");
+const burstLinks = new Map(Array.from(document.querySelectorAll("[data-trigger-point]"),
+  (link) => [Number(link.dataset.triggerPoint), link]));
+let burstTargets = [];
 
 function drawTelemetry() {
   const width = canvas.clientWidth;
   const height = canvas.clientHeight;
+  burstTargets = [];
   if (!width || !height || !values.length) return;
   const ratio = Math.min(window.devicePixelRatio || 1, 2);
   canvas.width = width * ratio;
@@ -62,13 +66,42 @@ function drawTelemetry() {
   }
   ctx.stroke();
 
-  for (const [time, bpm, triggered] of points) {
+  for (const [index, [time, bpm, triggered]] of points.entries()) {
     if (bpm === null) continue;
+    const pointX = x(time);
+    const pointY = y(bpm);
+    const link = burstLinks.get(index);
+    if (link) burstTargets.push({x: pointX, y: pointY, link});
     ctx.fillStyle = triggered ? "#a34e25" : "#335a43";
     ctx.beginPath();
-    ctx.arc(x(time), y(bpm), triggered ? 4.5 : 1.7, 0, Math.PI * 2);
+    ctx.arc(pointX, pointY, triggered ? 4.5 : 1.7, 0, Math.PI * 2);
     ctx.fill();
+    if (link) {
+      ctx.strokeStyle = "#a34e25";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(pointX, pointY, 8, 0, Math.PI * 2);
+      ctx.stroke();
+    }
   }
 }
 
+function burstAt(event) {
+  const bounds = canvas.getBoundingClientRect();
+  let nearest;
+  let bestDistance = 22;
+  for (const target of burstTargets) {
+    const distance = Math.hypot(event.clientX - bounds.left - target.x, event.clientY - bounds.top - target.y);
+    if (distance < bestDistance) {
+      nearest = target.link;
+      bestDistance = distance;
+    }
+  }
+  return nearest;
+}
+
+canvas.addEventListener("click", (event) => burstAt(event)?.click());
+canvas.addEventListener("pointermove", (event) => {
+  canvas.style.cursor = burstAt(event) ? "pointer" : "";
+});
 if (ctx) new ResizeObserver(drawTelemetry).observe(canvas);

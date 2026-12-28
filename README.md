@@ -47,7 +47,7 @@ pixelcam_owner_id="$(./tools/gallery shell --verbosity 0 -c 'from django.contrib
 
 Replace `YOUR_USERNAME` with the superuser you created. That account alone can use Django admin, publish albums, return them to draft, and issue viewer invites. For a hosted deployment, set `PIXELCAM_OWNER_USER_ID` to that account’s ID in the hosted database.
 
-Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose its cover. The owner can **Hide photo** or **Restore photo** while reviewing a draft. Hiding the cover lets the gallery use the first visible photo instead. **Publish album** gives signed-in viewers access to the album, visible photos, and available telemetry. **Return to draft** withdraws that access and lets the owner change photo visibility again. Reimporting keeps the existing album and its edits.
+Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose its cover. The owner can **Hide photo** or **Restore photo** while reviewing a draft. Hiding the cover lets the gallery use the first visible photo instead. **Publish album** shares the album and its visible photos with signed-in viewers. The owner can separately allow the heart-rate chart and photo heart-rate details, and enable the CSV download. Both options start off for new drafts. Return the album to draft to revise the sharing choices and publish it again. Reimporting keeps the existing album and its edits.
 
 On the homepage, switch from **Albums** to **Photos** to see a thumbnail grid across accessible albums. The grid starts with the most recently imported albums and shows up to 72 photos per page.
 
@@ -151,7 +151,7 @@ The replay repeats valid readings to warm up the rolling baseline, injects a ris
 
 The board appends heart-rate rows to `/pixelcam/sessions/<session-id>/heart-rate.csv` on microSD. The CSV records the board's elapsed time, sample source, BPM, contact, usability and whether a sample triggered a burst. Replay rows carry a separate simulated clock and simulated BPM. Live sessions record notification age and periodic gaps during missing or unusable readings. A completed manifest lists the CSV and row count. An interrupted session retains its readable rows, with the final count left unknown.
 
-Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Use `--auto-sync` to exercise the automatic upload path. The album shows a heart-rate chart and an authenticated CSV download. Simulated sessions use the virtual clock for the chart and label it separately from the photo capture offsets. Synced CSVs are private files under ignored `data/telemetry/`.
+Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Use `--auto-sync` to exercise the automatic upload path. On the album page, tap a linked chart marker or use **View burst photos** to jump to the first available photo in that burst. Simulated sessions use their virtual clock for the chart and label it separately from photo capture offsets. Synced CSVs are private files under ignored `data/telemetry/`.
 
 ### Compare heart-rate sensitivity on the Mac
 

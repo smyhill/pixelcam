@@ -13,6 +13,8 @@ class Album(models.Model):
     duration_ms = models.PositiveIntegerField()
     imported_at = models.DateTimeField(auto_now_add=True)
     published = models.BooleanField(default=False)
+    share_telemetry_chart = models.BooleanField(default=False)
+    share_telemetry_csv = models.BooleanField(default=False)
     ready = models.BooleanField(default=True)
     cover_photo = models.ForeignKey("Photo", on_delete=models.SET_NULL, null=True, blank=True,
                                     related_name="+", editable=False)

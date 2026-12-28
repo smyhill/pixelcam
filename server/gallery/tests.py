@@ -18,6 +18,7 @@ from django.utils import timezone
 from PIL import Image
 
 from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun, SessionTelemetry
+from .telemetry import COLUMNS
 
 
 class GalleryImportTests(TestCase):
@@ -368,7 +369,7 @@ class GalleryImportTests(TestCase):
     def test_photo_library_and_thumbnails_follow_album_permissions(self):
         self.import_fixture(title="Published walk")
         original = Photo.objects.get()
-        Album.objects.filter(pk=original.album_id).update(published=True)
+        Album.objects.filter(pk=original.album_id).update(published=True, share_telemetry_chart=True)
         original.device_metadata = {
             "captured_at": "2026-12-12T16:30:00+00:00", "trigger_source": "hr",
             "heart_rate_bpm": 108, "baseline_bpm": 80, "device_secret": "do-not-render",
@@ -381,7 +382,8 @@ class GalleryImportTests(TestCase):
                                         burst_index=0, width=40, height=30, byte_count=100,
                                         sha256="0" * 64, is_hidden=hidden, device_metadata=metadata)
 
-        second = photo_for(Album.objects.create(id=uuid4(), title="Another walk", duration_ms=200, published=True),
+        second = photo_for(Album.objects.create(id=uuid4(), title="Another walk", duration_ms=200,
+                                                published=True, share_telemetry_chart=True),
                            metadata={"trigger_source": "synthetic_hr", "simulated_heart_rate_bpm": 112,
                                      "simulated_baseline_bpm": 78, "captured_at": None})
         hidden = photo_for(original.album, hidden=True)
@@ -592,7 +594,7 @@ class GalleryImportTests(TestCase):
         protected.force_login(owner)
         for url in (publish, review):
             self.assertEqual(protected.post(url, {"action": "publish"}).status_code, 403)
-        self.assertRedirects(self.client.post(publish, {"action": "publish"}), album)
+        self.assertRedirects(self.client.post(publish, {"action": "publish", "share_telemetry_csv": "on"}), album)
         self.assertContains(self.client.get(album), "Return to draft")
         self.assertNotContains(viewer.get(album), "Return to draft")
         self.assertNotContains(viewer.get(album), "Set as cover")
@@ -609,6 +611,91 @@ class GalleryImportTests(TestCase):
         self.assertRedirects(self.client.post(publish, {"action": "unpublish"}), album)
         for url in (album, original, telemetry):
             self.assertEqual(viewer.get(url).status_code, 404)
+
+    def test_simulated_burst_links_and_chart_and_csv_sharing_are_independent(self):
+        self.import_fixture()
+        manual = Photo.objects.get()
+        Album.objects.filter(pk=manual.album_id).update(duration_ms=1200)
+        first_event = uuid4()
+        first_frames = [Photo.objects.create(
+            id=uuid4(), album=manual.album, event_id=first_event, offset_ms=300 + index * 40,
+            burst_index=index, width=40, height=30, byte_count=10, sha256="0" * 64, is_hidden=(index == 0),
+            device_metadata={"trigger_source": "synthetic_hr", "simulation_at_ms": 34000,
+                             "simulated_heart_rate_bpm": 112, "simulated_baseline_bpm": 76},
+        ) for index in range(2)]
+        hidden_burst = Photo.objects.create(
+            id=uuid4(), album=manual.album, event_id=uuid4(), offset_ms=720, burst_index=0,
+            width=40, height=30, byte_count=10, sha256="0" * 64, is_hidden=True,
+            device_metadata={"trigger_source": "synthetic_hr", "simulation_at_ms": 59000},
+        )
+        raw = (",".join(COLUMNS) + "\n"
+               "20,simulated,sample,,76,yes,,1000,1,0\n"
+               "200,simulated,gap,,,no,,31000,0,0\n"
+               "290,simulated,sample,,112,yes,,34000,1,1\n"
+               "700,simulated,sample,,114,yes,,59000,1,1\n"
+               "900,simulated,sample,,118,yes,,81000,1,1\n").encode()
+        trace = SessionTelemetry.objects.create(album=manual.album, row_count=5, last_offset_ms=900, sha256="0" * 64)
+        trace.file_path.write_bytes(raw)
+
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        viewer, staff = Client(), Client()
+        viewer.force_login(users.create_user("viewer"))
+        staff.force_login(users.create_superuser("other-admin"))
+        self.client.force_login(owner)
+        album_url = reverse("album", args=[self.session_id])
+        publish_url = reverse("album_publication", args=[self.session_id])
+        csv_url = reverse("telemetry", args=[self.session_id])
+        photos_url = reverse("photo_library")
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            draft = self.client.get(album_url)
+            self.assertContains(draft, f'href="#photo-{first_frames[0].pk}"')
+            self.assertContains(draft, f'href="#photo-{hidden_burst.pk}"')
+            self.assertContains(draft, "View burst photos at 34 s")
+            self.assertContains(draft, "Gaps indicate missing or unusable readings.")
+            self.assertContains(draft, "No photos available", count=1)
+            self.assertContains(self.client.get(f"{album_url}?photos=favorites"),
+                                f'href="{album_url}#photo-{first_frames[0].pk}"')
+            self.assertNotContains(draft, 'name="share_telemetry_chart" checked')
+            self.assertNotContains(draft, 'name="share_telemetry_csv" checked')
+            self.assertEqual(staff.post(publish_url, {"action": "publish", "share_telemetry_csv": "on"}).status_code, 403)
+
+            for chart, download in [(False, False), (True, False), (False, True), (True, True)]:
+                with self.subTest(chart=chart, download=download):
+                    form = {"action": "publish"}
+                    if chart:
+                        form["share_telemetry_chart"] = "on"
+                    if download:
+                        form["share_telemetry_csv"] = "on"
+                    self.assertRedirects(self.client.post(publish_url, form), album_url)
+                    shared = viewer.get(album_url)
+                    if chart:
+                        self.assertContains(shared, 'id="telemetry-points"')
+                        self.assertContains(shared, f'href="#photo-{first_frames[1].pk}"')
+                        self.assertContains(shared, "No photos available", count=2)
+                        self.assertContains(viewer.get(photos_url), "112 BPM")
+                    else:
+                        self.assertNotContains(shared, 'id="telemetry-points"')
+                        self.assertNotContains(shared, "112 BPM")
+                        self.assertNotContains(viewer.get(photos_url), "112 BPM")
+                    self.assertNotContains(shared, str(first_frames[0].pk))
+                    self.assertNotContains(shared, str(hidden_burst.pk))
+                    self.assertNotContains(shared, "Heart-rate sharing")
+                    if download:
+                        self.assertContains(shared, f'href="{csv_url}"')
+                        with closing(viewer.get(csv_url)) as response:
+                            self.assertEqual(response.status_code, 200)
+                            self.assertEqual(b"".join(response.streaming_content), raw)
+                    else:
+                        self.assertNotContains(shared, f'href="{csv_url}"')
+                        self.assertEqual(viewer.get(csv_url).status_code, 404)
+                        self.assertEqual(viewer.head(csv_url).status_code, 404)
+                    owner_page = self.client.get(album_url)
+                    self.assertContains(owner_page, 'id="telemetry-points"')
+                    self.assertContains(owner_page, f'href="{csv_url}"')
+                    self.assertRedirects(self.client.post(publish_url, {"action": "unpublish"}), album_url)
+                    self.assertEqual(viewer.get(csv_url).status_code, 404)
 
     def test_only_configured_owner_can_publish_or_use_django_admin(self):
         self.import_fixture()

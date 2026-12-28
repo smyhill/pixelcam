@@ -1,5 +1,7 @@
 """Validation and display preparation for the Freenove's on-card CSV."""
 
+from bisect import bisect_left
+from collections import Counter, defaultdict
 import csv
 from dataclasses import dataclass
 from io import StringIO
@@ -90,18 +92,53 @@ def parse_telemetry(raw):
     return source, readings
 
 
-def chart_data(source, readings):
+def burst_photos(source, triggers, photos):
+    """Find the first accessible frame of each unambiguous capture event."""
+    event_frames = {}
+    trigger_source = "synthetic_hr" if source == "simulated" else "hr"
+    for photo in photos:
+        metadata = photo.device_metadata
+        if isinstance(metadata, dict) and metadata.get("trigger_source") == trigger_source:
+            event_frames.setdefault(photo.event_id, photo)
+
+    if source == "simulated":
+        by_clock = defaultdict(list)
+        for photo in event_frames.values():
+            clock = photo.device_metadata.get("simulation_at_ms")
+            if type(clock) is int:
+                by_clock[clock].append(photo.pk)
+        matches = []
+        for trigger in triggers:
+            candidates = by_clock.get(trigger.clock_ms, ())
+            matches.append(candidates[0] if len(candidates) == 1 else None)
+        return matches
+
+    # Live photos lack a virtual trigger clock. The board records the trigger
+    # before taking its frames, so match within the interval before the next trigger.
+    frames = sorted(event_frames.values(), key=lambda photo: photo.offset_ms)
+    offsets = [photo.offset_ms for photo in frames]
+    times = [trigger.offset_ms for trigger in triggers]
+    counts = Counter(times)
+    bounds = [bisect_left(offsets, time) for time in times] + [len(offsets)]
+    return [frames[start].pk if end == start + 1 and counts[time] == 1 else None
+            for time, start, end in zip(times, bounds, bounds[1:])]
+
+
+def chart_data(source, readings, photos):
     values = [reading.bpm for reading in readings if reading.usable]
-    points = [
-        [reading.clock_ms, reading.bpm if reading.usable else None, reading.triggered]
-        for reading in readings
-        if reading.event in {"sample", "gap", "disconnected", "measurement_gap", "connection_failed"}
-    ]
+    plotted = [reading for reading in readings
+               if reading.event in {"sample", "gap", "disconnected", "measurement_gap", "connection_failed"}]
+    points = [[reading.clock_ms, reading.bpm if reading.usable else None, reading.triggered] for reading in plotted]
+    triggers = [(index, reading) for index, reading in enumerate(plotted) if reading.triggered]
+    photo_ids = burst_photos(source, [reading for _, reading in triggers], photos) if triggers else []
+    bursts = [{"point": index, "seconds": reading.clock_ms / 1000, "photo_id": photo_id}
+              for (index, reading), photo_id in zip(triggers, photo_ids)]
     return {
         "source": source,
         "row_count": len(readings),
         "minimum": min(values, default=None),
         "maximum": max(values, default=None),
-        "triggers": sum(reading.triggered for reading in readings),
+        "bursts": bursts,
+        "has_gaps": any(bpm is None for _, bpm, _ in points),
         "points": points,
     }

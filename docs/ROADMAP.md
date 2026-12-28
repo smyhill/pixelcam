@@ -8,7 +8,7 @@ Group photos by capture event so the owner can compare the frames from one burst
 
 Start with a multi-burst test album on a phone-sized screen. A review should preserve the current photo, update the cover immediately, and allow the owner to restore a hidden frame. Verify the shared album contains only the visible frames and displays the chosen cover.
 
-## 2. Heart-rate timeline and sharing
+## 2. Heart-rate timeline and sharing (implemented)
 
 Link each burst in the album's heart-rate chart to its photos. Label simulated readings and signal gaps, and show the clock used for each trace. Use event IDs and recorded timing metadata to associate bursts and photos across the simulated and recorded cases.
 
