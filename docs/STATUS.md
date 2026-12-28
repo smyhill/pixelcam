@@ -100,6 +100,12 @@
 - Flashed the Freenove and armed a one-shot synthetic session. Simon disconnected USB data, powered the board from the power bank, and used BOOT to start and end the walk. The local API received a completed session while the Mac had no Freenove serial port.
 - Verified a single burst, three decodable JPEGs and 54 simulated telemetry rows in the private local gallery. The board recorded 39.329 seconds between the button actions. The photos and telemetry stayed off GitHub. A real Polar walk remains untested.
 
+## Interrupted walk recovery
+
+- Pushed `2835721` to `origin/main`. During a short simulated walk, used the USB serial bridge to reset the Freenove after it saved a three-photo burst and 38 telemetry rows. On reboot, the board marked the still-active session `interrupted`.
+- Decoded all three 640×480 JPEGs directly from the microSD on the Mac. Their sizes matched the pre-reset log, and their sidecars identified the same burst in order. The card CSV matched all 38 rows read over USB after reboot, byte for byte.
+- Confirmed the interrupted session had no upload receipt and created no transfer or draft in the local gallery. The photos and telemetry stayed off GitHub.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
