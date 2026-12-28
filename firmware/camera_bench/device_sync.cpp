@@ -24,9 +24,9 @@ namespace {
 constexpr size_t kMaxJpegBytes = 3 * 1024 * 1024;
 constexpr size_t kMaxTelemetryBytes = 512 * 1024;
 constexpr uint32_t kNetworkWaitMs = 12000;
-// lwIP can wait 15 seconds for a nonresponsive server after a startup delay of up to 5 seconds.
-constexpr uint32_t kClockWaitMs = 27000;
-constexpr uint32_t kHttpTimeoutMs = 8000;
+// Allow two 15-second SNTP failovers and the startup delay.
+constexpr uint32_t kClockWaitMs = 39000;
+constexpr uint32_t kHttpTimeoutMs = 15000;
 constexpr uint8_t kRequestAttempts = 4;
 constexpr uint32_t kInitialBackoffMs = 300;
 constexpr time_t kEarliestValidClock = kEarliestCaptureUnixMs / 1000;
@@ -57,6 +57,7 @@ void joinHomeWiFi() {
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
+  WiFi.setSleep(false);
   WiFi.begin(kSyncSsid, kSyncPassword);
 }
 
@@ -75,7 +76,7 @@ bool connectNetwork(bool acquireCaptureTime = false) {
     return true;
   }
   if (!clockSyncStarted) {
-    configTime(0, 0, "pool.ntp.org", "time.apple.com");
+    configTime(0, 0, "time.apple.com", "time.cloudflare.com", "pool.ntp.org");
     clockSyncStarted = true;
   }
   const uint32_t started = millis();
@@ -173,7 +174,7 @@ String sessionFolder(const char *id) {
   return String(kSessions) + "/" + id;
 }
 
-bool validReceipt(const String &path, const char *id) {
+bool validSyncMarker(const String &path, const char *id) {
   File file = SD_MMC.open(path, FILE_READ);
   uint8_t receipt[37];
   return file && file.size() == sizeof(receipt) &&
@@ -181,12 +182,11 @@ bool validReceipt(const String &path, const char *id) {
          memcmp(receipt, id, 36) == 0 && receipt[36] == '\n';
 }
 
-bool saveReceipt(const String &folder, const char *id) {
-  const String receipt = folder + "/sync.done";
-  if (validReceipt(receipt, id)) {
+bool saveSyncMarker(const String &path, const char *id) {
+  if (validSyncMarker(path, id)) {
     return true;
   }
-  const String temporary = folder + "/sync.tmp";
+  const String temporary = path + ".tmp";
   File file = SD_MMC.open(temporary, FILE_WRITE);
   if (!file) {
     return false;
@@ -194,13 +194,13 @@ bool saveReceipt(const String &folder, const char *id) {
   const size_t written = file.printf("%s\n", id);
   file.flush();
   file.close();
-  if (written != 37 || !validReceipt(temporary, id)) {
+  if (written != 37 || !validSyncMarker(temporary, id)) {
     return false;
   }
-  if (SD_MMC.exists(receipt) && !SD_MMC.remove(receipt)) {
+  if (SD_MMC.exists(path) && !SD_MMC.remove(path)) {
     return false;
   }
-  return SD_MMC.rename(temporary, receipt);
+  return SD_MMC.rename(temporary, path);
 }
 
 String nextQueuedSession(const String &after) {
@@ -215,7 +215,7 @@ String nextQueuedSession(const String &after) {
     }
     const String id(entry.name());
     const String folder = sessionFolder(id.c_str());
-    if (validReceipt(folder + "/sync.done", id.c_str())) {
+    if (validSyncMarker(folder + "/sync.done", id.c_str())) {
       continue;
     }
     JsonDocument manifest;
@@ -255,7 +255,7 @@ class SyncTransport {
 
   bool request(const char *method, const String &path, const String &contentType,
                uint8_t *data, size_t size, const char *expectedStatus,
-               const char *digest = nullptr) {
+               const char *digest = nullptr, JsonDocument *rejection = nullptr) {
     for (uint8_t attempt = 0; attempt < kRequestAttempts; ++attempt) {
       if (attempt) {
         const uint32_t backoff = kInitialBackoffMs << (attempt - 1);
@@ -282,12 +282,20 @@ class SyncTransport {
         http.addHeader("X-Content-SHA256", digest);
       }
       const int status = http.sendRequest(method, data, size);
+      const bool rejected = rejection && (status == 404 || status == 409);
       String response;
-      if (status == 200 || status == 201) {
+      if (status == 200 || status == 201 || rejected) {
         response = http.getString();
       }
       http.end();
       Serial.printf("SYNC %s %s HTTP %d\n", method, path.c_str(), status);
+      if (rejected) {
+        if (deserializeJson(*rejection, response)) {
+          rejection->clear();
+          continue;
+        }
+        return false;
+      }
       if (status == 200 || status == 201) {
         JsonDocument result;
         if (deserializeJson(result, response)) {
@@ -331,12 +339,12 @@ class SyncTransport {
 };
 
 bool postJson(SyncTransport &transport, const String &path, const JsonDocument &doc,
-              const char *expectedStatus) {
+              const char *expectedStatus, JsonDocument *rejection = nullptr) {
   String payload;
   serializeJson(doc, payload);
   return transport.request("POST", path, "application/json",
                            reinterpret_cast<uint8_t *>(payload.begin()),
-                           payload.length(), expectedStatus);
+                           payload.length(), expectedStatus, nullptr, rejection);
 }
 
 bool sha256Hex(const uint8_t *data, size_t size, char (&digest)[65]) {
@@ -408,8 +416,16 @@ bool uploadPhoto(SyncTransport &transport, const String &folder, const char *id,
                            body.get(), length, "stored");
 }
 
-bool uploadTelemetry(SyncTransport &transport, const String &folder, const String &sessionPath,
-                     JsonDocument &manifest) {
+struct TelemetryUpload {
+  std::unique_ptr<uint8_t, decltype(&free)> bytes{nullptr, free};
+  size_t size = 0;
+  char digest[65]{};
+};
+
+bool prepareTelemetry(const String &folder, JsonDocument &manifest, TelemetryUpload &upload) {
+  if (manifest["heart_rate_telemetry"].isNull()) {
+    return true;
+  }
   JsonObject telemetry = manifest["heart_rate_telemetry"].as<JsonObject>();
   if (!telemetry || telemetry["file"] != "heart-rate.csv" ||
       !telemetry["row_count"].is<unsigned long>() || telemetry["row_count"].as<unsigned long>() == 0) {
@@ -419,40 +435,107 @@ bool uploadTelemetry(SyncTransport &transport, const String &folder, const Strin
   if (!file || !file.size() || file.size() > kMaxTelemetryBytes) {
     return false;
   }
-  const size_t length = file.size();
-  std::unique_ptr<uint8_t, decltype(&free)> body(static_cast<uint8_t *>(ps_malloc(length)), free);
-  char digest[65];
-  if (!body || file.read(body.get(), length) != length || !sha256Hex(body.get(), length, digest)) {
+  upload.size = file.size();
+  upload.bytes.reset(static_cast<uint8_t *>(ps_malloc(upload.size)));
+  if (!upload.bytes || file.read(upload.bytes.get(), upload.size) != upload.size ||
+      !sha256Hex(upload.bytes.get(), upload.size, upload.digest)) {
     return false;
   }
-  file.close();
-  if (!transport.request("PUT", sessionPath + "/telemetry/", "text/csv",
-                         body.get(), length, "stored", digest)) {
-    return false;
-  }
-  telemetry["sha256"] = String(digest);
+  telemetry["sha256"] = String(upload.digest);
   manifest["telemetry_expected"] = true;
   return true;
 }
 
+bool uploadTelemetry(SyncTransport &transport, const String &sessionPath, TelemetryUpload &upload) {
+  const bool sent = !upload.bytes || transport.request("PUT", sessionPath + "/telemetry/", "text/csv",
+                                                        upload.bytes.get(), upload.size, "stored", upload.digest);
+  upload.bytes.reset();
+  if (!sent) {
+    Serial.println("ERROR could not sync the session telemetry");
+  }
+  return sent;
+}
+
+bool repairPhotos(SyncTransport &transport, const String &folder, JsonArrayConst expected,
+                  const JsonDocument &rejection, uint64_t inferredStartMs) {
+  JsonArrayConst missing = rejection["missing_photo_ids"].as<JsonArrayConst>();
+  JsonArrayConst invalid = rejection["invalid_photo_ids"].as<JsonArrayConst>();
+  JsonArrayConst extra = rejection["extra_photo_ids"].as<JsonArrayConst>();
+  if (missing.isNull() || invalid.isNull() || extra.isNull() || extra.size() ||
+      !(missing.size() || invalid.size())) {
+    return false;
+  }
+  Serial.printf("SYNC resuming %u missing or invalid photos\n",
+                static_cast<unsigned int>(missing.size() + invalid.size()));
+  for (JsonArrayConst list : {missing, invalid}) {
+    for (const char *id : list) {
+      bool onManifest = false;
+      for (JsonVariantConst photo : expected) {
+        if (photo == id) {
+          onManifest = true;
+          break;
+        }
+      }
+      if (!onManifest || !uploadPhoto(transport, folder, id, inferredStartMs)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool resumeSession(SyncTransport &transport, const String &folder, const String &sessionPath,
+                   const JsonDocument &manifest, uint64_t inferredStartMs, TelemetryUpload &telemetry,
+                   JsonDocument &rejection) {
+  const String completePath = sessionPath + "/complete/";
+  if (rejection["error"] == "photo_set_conflict") {
+    if (!repairPhotos(transport, folder, manifest["expected_photo_ids"].as<JsonArrayConst>(),
+                      rejection, inferredStartMs)) {
+      return false;
+    }
+    rejection.clear();
+    if (postJson(transport, completePath, manifest, "complete", &rejection)) {
+      return true;
+    }
+  }
+  return telemetry.bytes && (rejection["error"] == "telemetry_missing" ||
+                             rejection["error"] == "telemetry_manifest_conflict") &&
+         uploadTelemetry(transport, sessionPath, telemetry) &&
+         postJson(transport, completePath, manifest, "complete");
+}
+
 bool transferSession(SyncTransport &transport, const String &folder, const char *id,
-                     JsonDocument &manifest, uint64_t inferredStartMs) {
+                     JsonDocument &manifest, uint64_t inferredStartMs, bool resume) {
   if (inferredStartMs && (!manifest["duration_ms"].is<uint32_t>() ||
       !setCaptureTimestamp(manifest, "started_at", inferredStartMs) ||
       !setCaptureTimestamp(manifest, "ended_at", inferredStartMs + manifest["duration_ms"].as<uint32_t>()))) {
     return false;
   }
+  TelemetryUpload telemetry;
+  if (!prepareTelemetry(folder, manifest, telemetry)) {
+    Serial.println("ERROR could not prepare the session telemetry");
+    return false;
+  }
+  const String sessionPath = String("/api/v1/sessions/") + id;
+  const String completePath = sessionPath + "/complete/";
+  if (resume) {
+    // Completion is idempotent and checks every expected file against server storage.
+    // Try it first so a lost acknowledgement cannot force a second full upload.
+    Serial.println("SYNC checking completion before resending");
+    JsonDocument rejection;
+    if (postJson(transport, completePath, manifest, "complete", &rejection)) {
+      return true;
+    }
+    if (rejection["error"] != "session_not_found") {
+      return resumeSession(transport, folder, sessionPath, manifest, inferredStartMs, telemetry, rejection);
+    }
+  }
   JsonDocument registration;
   registration["session_id"] = id;
   registration["started_at"] = manifest["started_at"];
   registration["firmware_version"] = "bench-sync-v1";
-  if (!postJson(transport, "/api/v1/sessions/", registration, "registered")) {
-    return false;
-  }
-  const String sessionPath = String("/api/v1/sessions/") + id;
-  if (!manifest["heart_rate_telemetry"].isNull() &&
-      !uploadTelemetry(transport, folder, sessionPath, manifest)) {
-    Serial.println("ERROR could not sync the session telemetry");
+  if (!postJson(transport, "/api/v1/sessions/", registration, "registered") ||
+      !uploadTelemetry(transport, sessionPath, telemetry)) {
     return false;
   }
   for (JsonVariantConst photo : manifest["expected_photo_ids"].as<JsonArrayConst>()) {
@@ -460,7 +543,7 @@ bool transferSession(SyncTransport &transport, const String &folder, const char 
       return false;
     }
   }
-  return postJson(transport, sessionPath + "/complete/", manifest, "complete");
+  return postJson(transport, completePath, manifest, "complete");
 }
 }  // namespace
 
@@ -482,16 +565,21 @@ bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
   WiFi.persistent(false);
   SyncTransport transport(simulateDrop);
   uint64_t inferredStartMs = 0;
+  const String pending = folder + "/sync.pending";
+  const String receipt = folder + "/sync.done";
+  const bool resume = !simulateDrop && (validSyncMarker(pending, sessionId) || validSyncMarker(receipt, sessionId));
   const bool transferred = resolveCaptureTime(folder, manifest, inferredStartMs) &&
-                           transferSession(transport, folder, sessionId, manifest, inferredStartMs);
+                           saveSyncMarker(pending, sessionId) &&
+                           transferSession(transport, folder, sessionId, manifest, inferredStartMs, resume);
   WiFi.mode(WIFI_OFF);
   if (!transferred) {
     return false;
   }
-  if (!saveReceipt(folder, sessionId)) {
+  if (!saveSyncMarker(receipt, sessionId)) {
     Serial.println("SYNC server acknowledged completion but could not save the microSD receipt");
     return false;
   }
+  SD_MMC.remove(pending);
   Serial.printf("SYNC complete %s\n", sessionId);
   return true;
 }

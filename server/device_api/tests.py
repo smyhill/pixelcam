@@ -139,6 +139,35 @@ class DeviceApiTests(TestCase):
         self.assertEqual(Transfer.objects.get().completion["ended_at"], manifest["ended_at"])
         self.assertEqual(Photo.objects.count(), 3)
 
+    def test_resume_upload_uses_completion_to_find_only_missing_parts(self):
+        self.assertEqual(self.register().status_code, 201)
+        self.assertEqual(self.upload().status_code, 201)
+        second_photo = str(uuid4())
+        raw = (",".join(COLUMNS) + "\n10,simulated,sample,,75,yes,,0,1,0\n").encode()
+        digest = sha256(raw).hexdigest()
+        manifest = {
+            **self.manifest, "expected_photo_ids": [str(self.photo_id), second_photo],
+            "expected_photo_count": 2, "telemetry_expected": True,
+            "heart_rate_telemetry": {"row_count": 1, "sha256": digest},
+        }
+        pending = self.post_json(self.complete_path, manifest)
+        self.assertEqual(pending.status_code, 409)
+        self.assertEqual(pending.json(), {
+            "error": "photo_set_conflict", "missing_photo_ids": [second_photo],
+            "extra_photo_ids": [], "invalid_photo_ids": [],
+        })
+        self.assertEqual(self.upload(metadata={**self.metadata, "photo_id": second_photo}).status_code, 201)
+        self.assertEqual(self.post_json(self.complete_path, manifest).json()["error"], "telemetry_missing")
+        uploaded = self.client.put(
+            f"/api/v1/sessions/{self.session_id}/telemetry/", raw, content_type="text/csv",
+            secure=True, headers={"Authorization": f"Bearer {self.owner_token}", "X-Content-SHA256": digest},
+        )
+        self.assertEqual(uploaded.status_code, 201)
+        self.assertEqual(self.post_json(self.complete_path, manifest).status_code, 200)
+        self.assertEqual(self.post_json(self.complete_path, manifest).status_code, 200)
+        self.assertEqual(Photo.objects.count(), 2)
+        self.assertEqual(SessionTelemetry.objects.count(), 1)
+
     def test_dated_device_walk_suggests_a_name_and_retry_preserves_renames(self):
         self.registration["started_at"] = "2026-11-21T23:30:00Z"
         self.assertEqual(self.register().status_code, 201)
