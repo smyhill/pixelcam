@@ -242,3 +242,4 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The owner's Albums homepage lists ready drafts newest first with visible and hidden photo counts. Review opens the first visible photo in the swipe viewer, or the first hidden photo if every photo is hidden. Drafts without photos open their album page. Published albums leave the queue.
 - Passed 41 gallery and device API tests and five hosted settings tests. Verified direct entry, swiping, hide and restore, counts, publication, and viewer access in a phone-sized browser with synthetic photos.
+- Deployed `9ae1ce6` to Render. Verified newest-first ordering, counts after hiding, the swipe-viewer asset, and owner-only access over HTTPS on `pixelcam.myhill.net`. Removed the synthetic drafts, images, account, and sessions afterward.
