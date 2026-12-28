@@ -387,3 +387,4 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Published a one-image synthetic album through the normal publication path with automatic SMS enabled. The test queue was limited to the authorized verified, opted-in viewer. The automatic worker submitted it on its first attempt, and Textbelt reported carrier delivery.
 - Confirmed the album link requires sign-in over HTTPS. The synthetic JPEG stays in private hosted storage. The album has no telemetry.
+- Returned the test album to draft after delivery was confirmed. Verified that the owner can still open it and that the viewer can no longer access either the album or its photo. Automatic SMS remains enabled for future walks.
