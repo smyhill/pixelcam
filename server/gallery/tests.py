@@ -1,11 +1,14 @@
 from contextlib import closing
-from io import StringIO
+from email import policy
+from email.parser import BytesParser
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, TestCase
@@ -169,7 +172,10 @@ class GalleryImportTests(TestCase):
         telemetry.save()
 
         users = get_user_model().objects
-        owner = users.create_user("owner", is_staff=True)
+        owner = users.create_superuser("owner")
+        owner_setting = self.settings(PIXELCAM_OWNER_USER_ID=owner.pk)
+        owner_setting.enable()
+        self.addCleanup(owner_setting.disable)
         member = users.create_user("family")
         album = reverse("album", args=[photo.album_id])
         original = reverse("photo", args=[photo.pk])
@@ -210,3 +216,113 @@ class GalleryImportTests(TestCase):
         self.assertRedirects(self.client.post(publish, {"action": "unpublish"}), album)
         for url in (album, original, telemetry):
             self.assertEqual(viewer.get(url).status_code, 404)
+
+    def test_only_configured_owner_can_publish_or_use_django_admin(self):
+        self.import_fixture()
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        other_staff = users.create_user("staff", is_staff=True)
+        other_superuser = users.create_superuser("another-admin")
+        album_url = reverse("album", args=[self.session_id])
+        publish = reverse("album_publication", args=[self.session_id])
+        admin_change = reverse("admin:gallery_album_change", args=[self.session_id])
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            for user in (other_staff, other_superuser):
+                with self.subTest(username=user.username):
+                    self.client.force_login(user)
+                    self.assertNotContains(self.client.get(album_url), "Publish album")
+                    self.assertEqual(self.client.post(publish, {"action": "publish"}).status_code, 403)
+                    self.assertEqual(self.client.post(publish, {"action": "unpublish"}).status_code, 403)
+                    response = self.client.post(admin_change, {"published": "on"})
+                    self.assertRedirects(response, f"/admin/login/?next={admin_change}",
+                                         fetch_redirect_response=False)
+            self.client.force_login(owner)
+            self.assertContains(self.client.get(album_url), "Publish album")
+            self.assertEqual(self.client.get(admin_change).status_code, 200)
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=None):
+            self.assertEqual(self.client.post(publish, {"action": "publish"}).status_code, 403)
+        self.assertFalse(Album.objects.get(pk=self.session_id).published)
+
+    def test_pixel_post_previews_use_the_selected_cover_and_private_album_link(self):
+        self.import_fixture(title="Evening & <park>")
+        first = Photo.objects.get()
+        cover = Photo.objects.create(
+            id=uuid4(), album=first.album, event_id=first.event_id, offset_ms=100, burst_index=1,
+            width=1300, height=650, byte_count=first.byte_count, sha256=first.sha256,
+        )
+        exif = Image.Exif()
+        exif[0x010E] = "Original image description"
+        Image.new("RGB", (1300, 650), "red").save(cover.file_path, "JPEG", exif=exif)
+        Album.objects.filter(pk=self.session_id).update(cover_photo=cover)
+        owner = get_user_model().objects.create_user("owner", is_staff=True)
+        self.client.force_login(owner)
+        album_url = reverse("album", args=[self.session_id])
+        preview = reverse("pixel_post", args=[self.session_id])
+        image_url = reverse("pixel_post_cover", args=[self.session_id])
+        email_url = reverse("pixel_post_email", args=[self.session_id])
+        self.assertContains(self.client.get(album_url), "Preview Pixel Post")
+        page = self.client.get(preview)
+        self.assertContains(page, "No messages are sent")
+        self.assertContains(page, "after you publish the draft")
+        self.assertContains(page, "Evening &amp; &lt;park&gt;")
+        self.assertContains(page, '<p class="mail-subject">Pixel went for a walk!</p>', html=True)
+        self.assertContains(page, "Pixel went for a walk! Take a peek.")
+        self.assertContains(page, "Come see what Pixel saw along the way.")
+        self.assertContains(page, f'src="{image_url}"', count=2)
+        self.assertContains(page, f'href="http://testserver{album_url}"', count=2)
+        self.assertContains(page, "Download email preview")
+
+        asset = self.client.get(image_url)
+        self.assertEqual(asset["Content-Type"], "image/jpeg")
+        with Image.open(BytesIO(asset.content)) as image:
+            image.load()
+            self.assertEqual(image.size, (1200, 600))
+            self.assertEqual(image.getpixel((0, 0)), (254, 0, 0))
+            self.assertFalse(image.getexif())
+
+        response = self.client.get(email_url)
+        self.assertEqual(response["Content-Type"], "message/rfc822")
+        self.assertTrue(response["Content-Disposition"].startswith("attachment;"))
+        message = BytesParser(policy=policy.default).parsebytes(response.content)
+        self.assertEqual(str(message["Subject"]), "Pixel went for a walk!")
+        self.assertIsNone(message["To"])
+        plain_text = message.get_body(("plain",)).get_content()
+        self.assertIn("Come see what Pixel saw along the way.", plain_text)
+        self.assertIn(f"http://testserver{album_url}", plain_text)
+        inline, = message.get_payload()[1].iter_attachments()
+        self.assertEqual(inline.get_content_type(), "image/jpeg")
+        self.assertEqual(inline.get_content_disposition(), "inline")
+        self.assertEqual(inline.get_content(), asset.content)
+        content_id = inline["Content-ID"].strip("<>")
+        html = message.get_body(("html",)).get_content()
+        self.assertIn("Come see what Pixel saw along the way.", html)
+        self.assertIn(f"cid:{content_id}", html)
+        self.assertEqual(mail.outbox, [])
+
+    def test_pixel_post_access_and_unavailable_cover(self):
+        self.import_fixture()
+        Album.objects.filter(pk=self.session_id).update(published=True)
+        photo = Photo.objects.get()
+        photo.file_path.write_bytes(b"invalid JPEG")
+        preview, cover, email = (reverse(name, args=[self.session_id]) for name in (
+            "pixel_post", "pixel_post_cover", "pixel_post_email",
+        ))
+        for url in (preview, cover, email):
+            self.assertRedirects(self.client.get(url), f"/accounts/login/?next={url}")
+        users = get_user_model().objects
+        self.client.force_login(users.create_user("viewer"))
+        for url in (preview, cover, email):
+            self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertNotContains(self.client.get(reverse("album", args=[self.session_id])),
+                               "Preview Pixel Post")
+
+        self.client.force_login(users.create_user("owner", is_staff=True))
+        self.assertContains(self.client.get(preview), "MMS needs a readable cover photo")
+        self.assertEqual(self.client.get(cover).status_code, 404)
+        response = self.client.get(email)
+        message = BytesParser(policy=policy.default).parsebytes(response.content)
+        self.assertNotIn("cid:", message.get_body(("html",)).get_content())
+        self.assertEqual(self.client.post(preview).status_code, 405)
+        self.assertEqual(mail.outbox, [])

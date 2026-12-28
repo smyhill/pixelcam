@@ -1,0 +1,46 @@
+from email import policy
+from email.message import EmailMessage
+from io import BytesIO
+
+from django.template.loader import render_to_string
+from PIL import Image, ImageOps
+
+from .storage import MAX_JPEG_BYTES, MAX_PIXELS
+
+
+def preview_jpeg(photo):
+    if photo is None:
+        return None
+    try:
+        with photo.file_path.open("rb") as source:
+            raw = source.read(MAX_JPEG_BYTES + 1)
+        if len(raw) > MAX_JPEG_BYTES:
+            return None
+        with Image.open(BytesIO(raw), formats=["JPEG"]) as original:
+            if original.width * original.height > MAX_PIXELS:
+                return None
+            image = ImageOps.exif_transpose(original).convert("RGB")
+            image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            output = BytesIO()
+            image.save(output, "JPEG", quality=85, optimize=True)
+            return output.getvalue()
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return None
+
+
+def email_preview(context, jpeg):
+    cover_id = "pixel-post-cover@pixelcam.invalid"
+    html = render_to_string("gallery/pixel_post_email.html", {
+        **context, "cover_url": f"cid:{cover_id}" if jpeg else None,
+    })
+    message = EmailMessage(policy=policy.SMTP)
+    message["From"] = "PixelCam <preview@pixelcam.invalid>"
+    message["Subject"] = context["subject"]
+    message.set_content(context["email_text"])
+    message.add_alternative(html, subtype="html")
+    if jpeg:
+        message.get_body(preferencelist=("html",)).add_related(
+            jpeg, maintype="image", subtype="jpeg", cid=f"<{cover_id}>",
+            filename="pixel-post-cover.jpg", disposition="inline",
+        )
+    return message.as_bytes()

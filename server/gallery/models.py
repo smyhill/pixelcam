@@ -71,3 +71,15 @@ class SessionTelemetry(models.Model):
     @property
     def file_path(self):
         return settings.PRIVATE_TELEMETRY / f"{self.pk}.csv"
+
+
+class ViewerInvite(models.Model):
+    token_digest = models.CharField(primary_key=True, max_length=64, editable=False)
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True)
+
+
+class DeliveryPreferences(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    email = models.EmailField(blank=True)
+    phone = models.CharField(max_length=16, blank=True)

@@ -133,3 +133,13 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Staff can mark favorites, choose the album card's cover, publish an album for signed-in viewers, and return an album to draft. Album, image, download, and telemetry access follow the same publication state.
 - Verified both staff and viewer flows on a private database copy using two local sessions, one with telemetry. Decoded the selected original images, checked stored hashes, and verified the published telemetry download. All 10 gallery and device API tests passed.
 - Migrated the live local SQLite database with existing publication states intact. Restarted the loopback gallery and LAN HTTPS device API. Photos and telemetry stayed off GitHub.
+
+## Local Pixel Post preview and viewer invites
+
+- Added staff-only email and MMS previews on the album page. Both use the selected cover and direct private album link. The email download has plain text, HTML, and a re-encoded inline JPEG. The MMS preview shows the JPEG attachment and caption.
+- Added staff-issued, seven-day, single-use account invites and per-account email and MMS choices. Confirmed a viewer can save both channels when signing up and change them independently later. Destinations are saved for future verification.
+- All 15 gallery and device API tests passed. Verified message rendering, the inline JPEG, and invite redemption using a private copy of the local gallery with an existing album. Photos and telemetry stayed off GitHub. No real messages were sent.
+
+## Owner permissions
+
+- Configured Simon’s existing account as the sole owner for album publication, viewer invites, and Django admin. Verified those controls on the running gallery. Automated tests cover denied publishing and invites for staff and other superusers, including attempts to publish through Django admin.

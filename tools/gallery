@@ -19,6 +19,10 @@ PY
 )"
   export DJANGO_SECRET_KEY
 fi
+if [ -z "${PIXELCAM_OWNER_USER_ID:-}" ] && [ -f data/.owner-user-id ]; then
+  PIXELCAM_OWNER_USER_ID="$(cat data/.owner-user-id)"
+  export PIXELCAM_OWNER_USER_ID
+fi
 if [ "${1:-}" = serve ]; then
   exec .venv/bin/python server/manage.py runserver 127.0.0.1:8000 --noreload
 fi

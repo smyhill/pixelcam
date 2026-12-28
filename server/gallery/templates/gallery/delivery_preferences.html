@@ -1,0 +1,12 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Delivery preferences · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <h1>Delivery preferences</h1>
+  {% if saved %}<p role="status">Preferences saved.</p>{% endif %}
+  <form class="account-form" method="post">
+    {% csrf_token %}
+    {% include 'gallery/delivery_fields.html' %}
+    <button class="primary" type="submit">Save preferences</button>
+  </form>
+{% endblock %}

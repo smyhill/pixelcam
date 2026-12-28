@@ -1,0 +1,24 @@
+{% extends 'gallery/base.html' %}
+{% load static %}
+{% block title %}Join PixelCam{% endblock %}
+{% block content %}
+  <h1>Join PixelCam</h1>
+  {% if user.is_authenticated %}
+    <p>Sign out first to create a separate account with this invite.</p>
+  {% elif invite_error %}
+    <p role="alert">This invite is invalid, expired, or already used. Ask the person who invited you for a fresh link.</p>
+  {% else %}
+    <form class="account-form" method="post">
+      {% csrf_token %}
+      <div id="invite-code-entry">
+        <label for="invite-code">Invite code</label>
+        <input id="invite-code" name="invite" autocomplete="off" required
+               value="{{ invite_code }}" minlength="43" maxlength="43">
+      </div>
+      {{ account_form.as_p }}
+      {% include 'gallery/delivery_fields.html' %}
+      <button class="primary" type="submit">Create account</button>
+    </form>
+    <script src="{% static 'gallery/invite.js' %}" defer></script>
+  {% endif %}
+{% endblock %}

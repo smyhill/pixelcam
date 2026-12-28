@@ -2,7 +2,7 @@ import csv
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import FileResponse, Http404, HttpResponseBadRequest
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
@@ -10,6 +10,8 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .forms import AlbumTitleForm
 from .models import Album, Photo, SessionTelemetry
+from .permissions import is_owner
+from .pixel_post import email_preview, preview_jpeg
 from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
 
 
@@ -65,7 +67,7 @@ def album(request, album_id):
 @login_required
 @require_POST
 def album_publication(request, album_id):
-    if not request.user.is_staff:
+    if not is_owner(request.user):
         raise PermissionDenied
     album = get_object_or_404(visible_albums(request.user), pk=album_id)
     action = request.POST.get("action")
@@ -95,6 +97,43 @@ def photo_review(request, album_id, photo_id):
         return HttpResponseBadRequest("Unknown photo review action.")
     album_url = reverse("album", args=[album.pk])
     return redirect(f"{album_url}#photo-{photo.pk}")
+
+
+@never_cache
+@login_required
+@require_safe
+def pixel_post(request, album_id, variant="page"):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    album = get_object_or_404(visible_albums(request.user).select_related("cover_photo"), pk=album_id)
+    jpeg = preview_jpeg(album.display_cover)
+    if variant == "cover":
+        if jpeg is None:
+            raise Http404("No cover photo available for preview")
+        return HttpResponse(jpeg, content_type="image/jpeg")
+
+    album_url = request.build_absolute_uri(reverse("album", args=[album.pk]))
+    title = " ".join(album.title.split())
+    subject = "Pixel went for a walk!"
+    email_intro = "Come see what Pixel saw along the way."
+    email_link_text = "See the walk photos"
+    context = {
+        "album": album,
+        "album_url": album_url,
+        "album_title": title,
+        "subject": subject,
+        "email_intro": email_intro,
+        "email_link_text": email_link_text,
+        "email_text": f"{email_intro}\n\n{email_link_text}\n{album_url}",
+        "mms_caption": f"{subject} Take a peek.",
+        "cover_url": reverse("pixel_post_cover", args=[album.pk]) if jpeg else None,
+    }
+    if variant == "email":
+        return HttpResponse(
+            email_preview(context, jpeg), content_type="message/rfc822",
+            headers={"Content-Disposition": 'attachment; filename="pixel-post-preview.eml"'},
+        )
+    return render(request, "gallery/pixel_post.html", context)
 
 
 @never_cache

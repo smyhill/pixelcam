@@ -1,0 +1,8 @@
+<div class="mail-preview">
+  {% if cover_url %}
+    <img src="{{ cover_url }}" alt="Cover photo for {{ album_title }}" width="600"
+         style="display:block;max-width:100%;height:auto">
+  {% endif %}
+  <p>{{ email_intro }}</p>
+  <p><a href="{{ album_url }}">{{ email_link_text }}</a></p>
+</div>

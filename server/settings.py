@@ -11,12 +11,17 @@ PRIVATE_TELEMETRY = DATA_DIR / "telemetry"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")
 if not SECRET_KEY:
     raise ImproperlyConfigured("Run Django commands through ./tools/gallery.")
+owner_user_id = os.environ.get("PIXELCAM_OWNER_USER_ID")
+try:
+    PIXELCAM_OWNER_USER_ID = int(owner_user_id) if owner_user_id else None
+except ValueError as error:
+    raise ImproperlyConfigured("PIXELCAM_OWNER_USER_ID must be a user ID.") from error
 
 DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 ROOT_URLCONF = "urls"
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "admin_config.OwnerAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -43,6 +48,7 @@ TEMPLATES = [{
             "django.template.context_processors.request",
             "django.contrib.auth.context_processors.auth",
             "django.contrib.messages.context_processors.messages",
+            "gallery.permissions.owner_context",
         ],
     },
 }]

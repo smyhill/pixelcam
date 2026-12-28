@@ -40,13 +40,22 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install -r server/requirements.txt
 ./tools/gallery migrate
 ./tools/gallery createsuperuser
+pixelcam_owner_id="$(./tools/gallery shell --verbosity 0 -c 'from django.contrib.auth import get_user_model; print(get_user_model().objects.get(username="YOUR_USERNAME").pk)')" && printf '%s\n' "$pixelcam_owner_id" > data/.owner-user-id
 ./tools/gallery import_session "/Volumes/NO NAME/pixelcam/sessions/<session-id>" --title "Saturday evening walk"
 ./tools/gallery serve
 ```
 
+Replace `YOUR_USERNAME` with the superuser you created. That account alone can use Django admin, publish albums, return them to draft, and issue viewer invites. For a hosted deployment, set `PIXELCAM_OWNER_USER_ID` to that account’s ID in the hosted database.
+
 Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose the cover shown in the album list. **Publish album** gives signed-in viewers access to the album, photos, and available telemetry. **Return to draft** withdraws that access. Reimporting keeps the existing album and its edits.
 
 Run the gallery tests with `./tools/gallery test gallery`.
+
+### Pixel Post and viewer invites
+
+Open **Preview Pixel Post** from an album page as staff to see the email and MMS versions with the album cover and private album link. The email preview can be downloaded as an `.eml` with an inline JPEG. Pixel Post runs in preview mode without sending messages.
+
+Use **Invite a viewer** to create a one-use link that expires after seven days. The invitee can create an account and choose email, MMS, both, or neither. They can change their choices under **Delivery preferences**. Destinations are saved locally for future verification. An invite generated on the local gallery works on this Mac. Use the hosted gallery to invite viewers from other devices.
 
 ## Local device sync
 

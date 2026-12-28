@@ -12,16 +12,18 @@
   <p class="album-meta">{{ album.photos.count }} photo{{ album.photos.count|pluralize }} · {{ album.duration_seconds|floatformat:1 }} seconds · Capture date unavailable</p>
   {% if title_form %}
     <div class="album-review">
-      <form class="publication-form" method="post" action="{% url 'album_publication' album.pk %}">
-        {% csrf_token %}
-        {% if album.published %}
-          <button class="secondary" type="submit" name="action" value="unpublish">Return to draft</button>
-        {% else %}
-          <button class="primary" type="submit" name="action" value="publish"
-                  aria-describedby="publish-help">Publish album</button>
-          <p id="publish-help">Share with signed-in viewers{% if has_telemetry %}, including heart-rate telemetry{% endif %}.</p>
-        {% endif %}
-      </form>
+      {% if is_pixelcam_owner %}
+        <form class="publication-form" method="post" action="{% url 'album_publication' album.pk %}">
+          {% csrf_token %}
+          {% if album.published %}
+            <button class="secondary" type="submit" name="action" value="unpublish">Return to draft</button>
+          {% else %}
+            <button class="primary" type="submit" name="action" value="publish"
+                    aria-describedby="publish-help">Publish album</button>
+            <p id="publish-help">Share with signed-in viewers{% if has_telemetry %}, including heart-rate telemetry{% endif %}.</p>
+          {% endif %}
+        </form>
+      {% endif %}
       <details class="rename-album"{% if title_form.errors %} open{% endif %}>
         <summary>Rename album</summary>
         <form method="post">
@@ -33,6 +35,7 @@
           <button class="primary" type="submit">Save title</button>
         </form>
       </details>
+      <a href="{% url 'pixel_post' album.pk %}">Preview Pixel Post</a>
     </div>
   {% endif %}
   {% if telemetry %}

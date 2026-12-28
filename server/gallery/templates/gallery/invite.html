@@ -1,0 +1,19 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Invite a viewer · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <h1>Invite a viewer</h1>
+  <p>Make a link you can share privately. It expires in seven days and can be used once.</p>
+  {% if invite_url %}
+    <div class="account-form">
+      <label for="invite-link">Invite link</label>
+      <input id="invite-link" type="url" readonly value="{{ invite_url }}">
+      <p>Copy the full link and give it to the person you’re inviting.</p>
+    </div>
+  {% else %}
+    <form method="post">
+      {% csrf_token %}
+      <button class="primary" type="submit">Create invite link</button>
+    </form>
+  {% endif %}
+{% endblock %}

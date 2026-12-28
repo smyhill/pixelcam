@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.contrib.auth import views as auth
 from django.urls import include, path
 
-from gallery import views
+from gallery import accounts, views
 
 admin.site.site_header = "PixelCam administration"
 
@@ -12,10 +12,18 @@ urlpatterns = [
     path("albums/<uuid:album_id>/", views.album, name="album"),
     path("albums/<uuid:album_id>/publication/", views.album_publication, name="album_publication"),
     path("albums/<uuid:album_id>/photos/<uuid:photo_id>/review/", views.photo_review, name="photo_review"),
+    path("albums/<uuid:album_id>/pixel-post/", views.pixel_post, name="pixel_post"),
+    path("albums/<uuid:album_id>/pixel-post/cover.jpg", views.pixel_post, {"variant": "cover"},
+         name="pixel_post_cover"),
+    path("albums/<uuid:album_id>/pixel-post/preview.eml", views.pixel_post, {"variant": "email"},
+         name="pixel_post_email"),
     path("albums/<uuid:album_id>/telemetry/", views.telemetry_file, name="telemetry"),
     path("photos/<uuid:photo_id>/", views.photo_file, name="photo"),
     path("photos/<uuid:photo_id>/download/", views.photo_file, {"download": True}, name="download"),
     path("accounts/login/", auth.LoginView.as_view(), name="login"),
     path("accounts/logout/", auth.LogoutView.as_view(), name="logout"),
+    path("accounts/invites/", accounts.invite_viewer, name="invite_viewer"),
+    path("accounts/delivery/", accounts.delivery_preferences, name="delivery_preferences"),
+    path("join/", accounts.join_gallery, name="join_gallery"),
     path("admin/", admin.site.urls),
 ]

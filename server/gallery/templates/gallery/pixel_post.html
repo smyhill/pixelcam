@@ -1,0 +1,36 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Pixel Post · {{ album_title }}{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'album' album.pk %}">← {{ album_title }}</a>
+  <h1>Pixel Post</h1>
+  <p class="album-meta">Preview only. No messages are sent.
+    {% if album.published %}
+      Viewers must sign in to open the album link.
+    {% else %}
+      Signed-in viewers can open the album link after you publish the draft.
+    {% endif %}
+  </p>
+  <div class="post-grid">
+    <section class="post-card" aria-labelledby="email-preview">
+      <h2 id="email-preview">Email</h2>
+      <p class="mail-subject">{{ subject }}</p>
+      {% include 'gallery/pixel_post_email.html' %}
+      <details class="plain-email">
+        <summary>Plain-text email</summary>
+        <p>{{ email_text }}</p>
+      </details>
+      <a href="{% url 'pixel_post_email' album.pk %}">Download email preview</a>
+    </section>
+    <section class="post-card" aria-labelledby="mms-preview">
+      <h2 id="mms-preview">MMS</h2>
+      <div class="mms-preview">
+        {% if cover_url %}
+          <img src="{{ cover_url }}" alt="JPEG attachment for {{ album_title }}">
+        {% else %}
+          <p class="mms-missing">MMS needs a readable cover photo.</p>
+        {% endif %}
+        <p>{{ mms_caption }}<br><a href="{{ album_url }}">{{ album_url }}</a></p>
+      </div>
+    </section>
+  </div>
+{% endblock %}
