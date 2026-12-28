@@ -325,6 +325,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The firmware records a boot ID and monotonic walk start. It records UTC on the card when the device has already synchronized, or uses the first home Wi-Fi clock from the same boot to recover start, end, and photo times during sync. The inferred answer is saved on microSD before upload, so retries and later reboots use identical metadata.
 - Older sessions and walks that lost an unanchored clock retain the labeled import date. The card importer uses either the recorded timestamps or the saved clock resolution. Elapsed capture and heart-rate offsets are preserved.
 - The pinned ESP32-S3 build, the native clock test, and 54 gallery and device API tests passed. A simulated three-second walk with three timed frames retained its dates through registration, photo, and completion retries. Physical board verification is tracked separately.
+- On the Freenove, a short simulated walk saved a three-photo burst and 54 telemetry rows while Wi-Fi was off. After reconnecting, the firmware saved the recovered UTC start time on microSD. The value survived reboot, and the isolated device API stored the same timestamp to the millisecond and received all 54 telemetry rows byte for byte.
+- Intermittent network clock acquisition and HTTPS timeouts left the bench transfer incomplete. Verification of per-photo dates after physical sync remains open. All 68 gallery and device API tests passed, including timestamp retries and card import.
 
 ## Walk titles and capture-month browsing
 
@@ -336,7 +338,6 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The owner can request a cover suggestion for a draft. PixelCam ranks visible frames by detail and exposure, skips unreadable originals, and opens the suggested frame in the swipe viewer. An explicit choice saves the cover.
 - Passed 57 gallery and device API tests and five hosted settings tests. Verified suggested titles, capture-month filtering, cover suggestion and selection, and viewer access in WebKit at 320 and 390 pixels using synthetic photos.
-- The physical Freenove test is paused because the board is away from the Mac. The native clock and short simulated upload tests passed, and the firmware build is ready for the next connected bench test.
 - Deployed `b55932a` to Render and verified the public HTTPS health check and release stylesheet on `pixelcam.myhill.net`. On the deployed release, a rolled-back synthetic fixture verified generated and editable titles, capture-month filtering and the import-date fallback, and owner-only cover suggestion and selection. Automatic SMS remained off and the Freenove test stayed paused.
 
 ## Mobile menu dismissal

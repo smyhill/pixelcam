@@ -18,9 +18,9 @@ Give the owner a separate album-level control for sharing the chart and CSV. Mak
 
 Add one owner page for recent review alerts and viewer notifications. Show the album, channel, and status, including dry-run results and uncertain delivery. Any retry should follow the existing eligibility rules so it cannot replay a send that may already have been accepted. Use the dry-run worker to verify the page and its access controls.
 
-## 4. Offline capture dates (software verified)
+## 4. Offline capture dates (board clock verified)
 
-Recover walk and photo times from the home Wi-Fi clock when the Freenove has kept the same boot. Reuse the resolved timestamp on retry. If no reliable capture time is available, show the labeled import date. The physical Freenove test is paused until the board is available.
+Recover walk and photo times from the home Wi-Fi clock when the Freenove has kept the same boot. Reuse the resolved timestamp on retry. If no reliable capture time is available, show the labeled import date. The Freenove recovered and synced the walk start. The full photo transfer still needs physical verification after clock and HTTPS timeouts during the isolated bench test.
 
 ## 5. Walk titles and capture-month browsing (implemented)
 
