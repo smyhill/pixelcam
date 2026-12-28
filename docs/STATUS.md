@@ -289,3 +289,4 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Every signed-in account can open **Menu → Invite a viewer** and create a seven-day, single-use signup link. The result page supports copying the link and native sharing when available. The recipient creates a viewer account with access to published albums.
 - Passed 50 gallery and device API tests and five hosted settings tests. Verified a viewer can create and copy a link at phone size, a signed-out recipient can create an account, and a used invite cannot be redeemed again.
+- Deployed `7b925dc` to Render. Verified viewer-generated canonical signup links, CSRF enforcement, successful viewer signup, draft restrictions, and rejection of a reused invitation over HTTPS. Removed the temporary accounts, invite, and sessions.
