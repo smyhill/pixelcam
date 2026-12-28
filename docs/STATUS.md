@@ -189,3 +189,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Simon purchased 50 SMS credits and requested URL approval. Added `check_pixel_post_sms` so Render can check the configured key and test the owner message without sending or using credits. The command prints only the credit balance. Textbelt's public test key accepted a synthetic link payload, and 34 gallery and device tests passed. The preflight does not establish URL approval or carrier delivery.
 - Render deployed `5eeadcc` and loaded the key and owner number. Verified sending was disabled, Textbelt accepted the hosted preflight in test mode, and the quota endpoint agreed with the reported balance. The reported balance did not match the expected starter pack. No SMS was sent. URL approval and a controlled live test are pending.
+
+## First hosted live SMS attempt
+
+- Simon reported URL approval and authorized a live test. Enabled Textbelt in Render and uploaded one synthetic JPEG with a half-second manifest. The deployed worker created one owner review alert. The draft link worked for the owner and required sign-in for an anonymous request.
+- Textbelt explicitly rejected the alert and a controlled retry of the same job. The provider diagnostic pointed to URL policy or account restrictions. No provider message ID was issued and delivery was not verified. Left the synthetic album as a private draft and disabled its temporary device credential. Live SMS remains enabled as requested. Confirm the URL approval applies to the key configured on Render before attempting another send.
