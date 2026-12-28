@@ -49,7 +49,9 @@ Replace `YOUR_USERNAME` with the superuser you created. That account alone can u
 
 Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose its cover. The owner can **Hide photo** or **Restore photo** while reviewing a draft. Hiding the cover lets the gallery use the first visible photo instead. **Publish album** gives signed-in viewers access to the album, visible photos, and available telemetry. **Return to draft** withdraws that access and lets the owner change photo visibility again. Reimporting keeps the existing album and its edits.
 
-Tap a photo to view it full-screen. Swipe, use **Previous** and **Next**, or press the arrow keys to browse the current **All photos** or **Favorites** view. Use **Download** to save the current original. During draft review, the owner can favorite, hide, or restore the current photo from the viewer.
+On the homepage, switch from **Albums** to **Photos** to see a thumbnail grid across accessible albums. The grid starts with the most recently imported albums and shows up to 72 photos per page.
+
+Tap a photo to view it full-screen. Swipe, use **Previous** and **Next**, or press the arrow keys to browse that page or the current album filter. Tap **Info** to toggle the photo's album, time, image size, and available capture details. Use **Download** to save the current original. During draft review in an album, the owner can favorite, hide, or restore the current photo from the viewer.
 
 Run the gallery tests with `./tools/gallery test gallery`.
 

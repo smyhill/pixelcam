@@ -306,6 +306,85 @@ class GalleryImportTests(TestCase):
             viewer.force_login(users.create_user("viewer"))
             self.assertEqual(viewer.post(review, {"action": "favorite"}, headers=headers).status_code, 403)
 
+    def test_photo_library_and_thumbnails_follow_album_permissions(self):
+        self.import_fixture(title="Published walk")
+        original = Photo.objects.get()
+        Album.objects.filter(pk=original.album_id).update(published=True)
+        original.device_metadata = {
+            "captured_at": "2026-12-12T16:30:00+00:00", "trigger_source": "hr",
+            "heart_rate_bpm": 108, "baseline_bpm": 80, "device_secret": "do-not-render",
+        }
+        original.save(update_fields=["device_metadata"])
+        Image.new("RGB", (640, 480), "green").save(original.file_path, "JPEG")
+
+        def photo_for(album, *, hidden=False, metadata=None):
+            return Photo.objects.create(id=uuid4(), album=album, event_id=uuid4(), offset_ms=100,
+                                        burst_index=0, width=40, height=30, byte_count=100,
+                                        sha256="0" * 64, is_hidden=hidden, device_metadata=metadata)
+
+        second = photo_for(Album.objects.create(id=uuid4(), title="Another walk", duration_ms=200, published=True),
+                           metadata={"trigger_source": "synthetic_hr", "simulated_heart_rate_bpm": 112,
+                                     "simulated_baseline_bpm": 78, "captured_at": None})
+        hidden = photo_for(original.album, hidden=True)
+        private = photo_for(Album.objects.create(id=uuid4(), title="Private draft", duration_ms=200))
+        unfinished = photo_for(Album.objects.create(id=uuid4(), title="Incomplete", duration_ms=200, ready=False))
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        viewer = users.create_user("viewer")
+        library = reverse("photo_library")
+        thumbnail = reverse("photo_thumbnail", args=[original.pk])
+        self.assertRedirects(self.client.get(library), f"/accounts/login/?next={library}")
+        self.assertRedirects(self.client.get(thumbnail), f"/accounts/login/?next={thumbnail}")
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.client.force_login(viewer)
+            page = self.client.get(library)
+            self.assertContains(page, str(original.pk))
+            self.assertContains(page, str(second.pk))
+            self.assertContains(page, "108 BPM")
+            self.assertContains(page, "Simulated heart rate")
+            self.assertContains(page, "112 BPM")
+            self.assertContains(page, '<dt>Captured</dt>')
+            self.assertContains(page, '<dt>Imported</dt>')
+            self.assertNotContains(page, "do-not-render")
+            self.assertEqual(page.content.count(b'photo-open'), 2)
+            for photo in (hidden, private, unfinished):
+                self.assertNotContains(page, str(photo.pk))
+                path = reverse("photo_thumbnail", args=[photo.pk])
+                self.assertEqual(self.client.get(path).status_code, 404)
+            image = self.client.get(thumbnail)
+            self.assertEqual(image["Content-Type"], "image/jpeg")
+            self.assertIn("no-store", image["Cache-Control"])
+            with Image.open(BytesIO(image.content)) as opened:
+                self.assertEqual(opened.size, (384, 288))
+
+            self.client.force_login(owner)
+            owner_page = self.client.get(library)
+            self.assertContains(owner_page, str(private.pk))
+            self.assertContains(owner_page, str(hidden.pk))
+            self.assertNotContains(owner_page, str(unfinished.pk))
+
+    def test_photo_library_pages_newest_album_first(self):
+        older = Album.objects.create(id=uuid4(), title="Older walk", duration_ms=100, published=True)
+        newer = Album.objects.create(id=uuid4(), title="Newer walk", duration_ms=100, published=True)
+        Photo.objects.bulk_create([
+            Photo(id=uuid4(), album=older if offset == 0 else newer, event_id=uuid4(), offset_ms=offset,
+                  burst_index=0, width=2, height=2, byte_count=10, sha256="0" * 64)
+            for offset in range(74)
+        ])
+        viewer = get_user_model().objects.create_user("viewer")
+        self.client.force_login(viewer)
+        library = reverse("photo_library")
+        first = self.client.get(library)
+        self.assertContains(first, "Older photos")
+        self.assertNotContains(first, "Older walk")
+        self.assertEqual(first.context["photos"][0].offset_ms, 73)
+        self.assertEqual(len(first.context["photos"]), 72)
+        second = self.client.get(library, {"page": "2"})
+        self.assertContains(second, "Older walk")
+        self.assertContains(second, "Newer photos")
+        self.assertEqual(len(second.context["photos"]), 2)
+
     def test_publish_and_return_to_draft_control_viewer_access(self):
         self.import_fixture()
         photo = Photo.objects.get()

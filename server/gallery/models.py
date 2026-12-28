@@ -1,6 +1,10 @@
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
+
+
+PHOTO_TRIGGERS = {"manual": "Manual capture", "hr": "Heart-rate burst", "synthetic_hr": "Simulated heart-rate burst"}
 
 
 class Album(models.Model):
@@ -64,6 +68,28 @@ class Photo(models.Model):
     @property
     def offset_seconds(self):
         return self.offset_ms / 1000
+
+    @property
+    def capture_details(self):
+        metadata = self.device_metadata if isinstance(self.device_metadata, dict) else {}
+        source = metadata.get("trigger_source")
+        timestamp = metadata.get("captured_at")
+        try:
+            captured_at = parse_datetime(timestamp) if isinstance(timestamp, str) else None
+        except (ValueError, OverflowError):
+            captured_at = None
+        simulated = source == "synthetic_hr"
+        prefix = "simulated_" if simulated else ""
+        rate = metadata.get(prefix + "heart_rate_bpm")
+        baseline = metadata.get(prefix + "baseline_bpm")
+        measured = source in ("hr", "synthetic_hr")
+        return {
+            "captured_at": captured_at if captured_at and timezone.is_aware(captured_at) else None,
+            "trigger": PHOTO_TRIGGERS.get(source) if isinstance(source, str) else None,
+            "simulated": simulated,
+            "bpm": rate if measured and type(rate) is int and 0 < rate <= 300 else None,
+            "baseline": baseline if measured and type(baseline) is int and 0 < baseline <= 300 else None,
+        }
 
 
 class SessionTelemetry(models.Model):

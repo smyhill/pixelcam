@@ -3,6 +3,7 @@ import csv
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Prefetch
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
@@ -35,6 +36,11 @@ def visible_photos(photos, user):
     return photos if is_owner(user) else photos.filter(is_hidden=False)
 
 
+def accessible_photos(user):
+    photos = Photo.objects.select_related("album").filter(album__in=visible_albums(user))
+    return visible_photos(photos, user)
+
+
 def album_photo_context(album, user, photos, *, favorites_only):
     photos = list(photos)
     hidden_count = sum(photo.is_hidden for photo in photos)
@@ -56,6 +62,15 @@ def albums(request):
         request, "gallery/albums.html",
         {"albums": visible_albums(request.user).select_related("cover_photo").prefetch_related(published_photos)},
     )
+
+
+@never_cache
+@login_required
+@require_safe
+def photo_library(request):
+    photos = accessible_photos(request.user).order_by("-album__imported_at", "-offset_ms", "-burst_index", "id")
+    page = Paginator(photos, 72).get_page(request.GET.get("page"))
+    return render(request, "gallery/photo_library.html", {"photos": page})
 
 
 @never_cache
@@ -208,11 +223,7 @@ def run_pixel_post(request, album_id):
 @login_required
 @require_safe
 def photo_file(request, photo_id, download=False):
-    photos = Photo.objects.select_related("album").filter(album__in=visible_albums(request.user))
-    photo = get_object_or_404(
-        visible_photos(photos, request.user),
-        pk=photo_id,
-    )
+    photo = get_object_or_404(accessible_photos(request.user), pk=photo_id)
     try:
         image = photo.file_path.open("rb")
     except FileNotFoundError as error:
@@ -220,6 +231,18 @@ def photo_file(request, photo_id, download=False):
     return FileResponse(
         image, content_type="image/jpeg", as_attachment=download, filename=photo.filename
     )
+
+
+@never_cache
+@login_required
+@require_safe
+def photo_thumbnail(request, photo_id):
+    photo = get_object_or_404(accessible_photos(request.user), pk=photo_id)
+    jpeg = preview_jpeg(photo, max_size=(384, 384))
+    if jpeg is None:
+        raise Http404("Photo thumbnail unavailable")
+    return HttpResponse(jpeg, content_type="image/jpeg")
+
 
 @never_cache
 @login_required

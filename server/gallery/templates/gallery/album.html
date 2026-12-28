@@ -63,37 +63,6 @@
   {% elif has_telemetry %}
     <p class="album-meta">Heart-rate telemetry is temporarily unavailable.</p>
   {% endif %}
-  <div id="album-photos" tabindex="-1">{% include "gallery/album_photos.html" %}</div>
-  {% if photos %}
-    <dialog id="photo-viewer" class="photo-viewer" aria-label="Album photo viewer">
-      <div class="photo-viewer-header">
-        <p class="photo-viewer-position" role="status"></p>
-        <button class="photo-viewer-control" type="button" data-close autofocus>Close</button>
-      </div>
-      <div class="photo-viewer-stage">
-        <div class="photo-viewer-track">
-          <img alt="" draggable="false" aria-hidden="true">
-          <img alt="" draggable="false">
-          <img alt="" draggable="false" aria-hidden="true">
-        </div>
-      </div>
-      <div class="photo-viewer-footer">
-        <div class="photo-viewer-controls" role="group" aria-label="Photo viewer controls">
-          <button class="photo-viewer-control" type="button" data-prev>Previous</button>
-          <button class="photo-viewer-control" type="button" data-next>Next</button>
-          <a class="photo-viewer-control" data-download-photo>Download</a>
-        </div>
-        {% if can_change_visibility %}
-          <div class="photo-viewer-controls" role="group" aria-label="Review this draft photo" data-viewer-review>
-            <button class="photo-viewer-control" type="button" data-viewer-favorite aria-pressed="false">
-              <span data-star aria-hidden="true">☆</span> Favorite
-            </button>
-            <button class="photo-viewer-control" type="button" data-viewer-visibility>Hide photo</button>
-          </div>
-          <p class="photo-viewer-error" role="status" hidden></p>
-        {% endif %}
-      </div>
-    </dialog>
-    <script src="{% static 'gallery/photo-viewer.js' %}" defer></script>
-  {% endif %}
+  <div id="album-photos" data-photo-gallery tabindex="-1">{% include "gallery/album_photos.html" %}</div>
+  {% include "gallery/photo_viewer.html" %}
 {% endblock %}

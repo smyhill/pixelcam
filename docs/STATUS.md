@@ -224,3 +224,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Photos follow a horizontal gesture and slide into place on release. Buttons and arrow keys use the same directional transition. Reduced-motion preferences skip the animation.
 - Tested in a phone-sized browser with synthetic photos, including both swipe directions, favorite and hide/restore actions, and removing photos from Favorites. The automated checks cover CSRF and existing owner/viewer permissions.
 - Deployed `8962c67` to Render. Verified the fingerprinted animation asset and favorite, hide, and restore responses over HTTPS on a private synthetic draft. Removed the draft, photo, and test session afterward.
+
+## Cross-album photo grid and metadata overlay
+
+- The homepage switches between Albums and Photos. Photos shows a paginated grid in latest-import order and uses authenticated thumbnails. The library, thumbnails and originals share the album and hidden-photo permission checks.
+- The swipe viewer has a toggleable Info overlay with the album, capture date when known, session time, image dimensions and size, and available trigger and heart-rate values. Simulated readings are labeled. Older photos with no capture timestamp show the import date.
+- Passed 39 gallery/device tests and five hosted tests. Verified the grid, overlay toggle, and cross-album swipe with a viewer at a phone-sized viewport. Verified owner-only access to drafts and hidden photos and that album review still works with Info open.

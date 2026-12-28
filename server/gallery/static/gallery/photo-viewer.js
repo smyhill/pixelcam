@@ -3,11 +3,13 @@
 const photoViewer = document.getElementById("photo-viewer");
 
 if (typeof photoViewer?.showModal === "function") {
-  const gallery = document.getElementById("album-photos");
+  const gallery = document.querySelector("[data-photo-gallery]");
   const photoCount = document.getElementById("album-photo-count");
   const stage = photoViewer.querySelector(".photo-viewer-stage");
   const track = stage.querySelector(".photo-viewer-track");
   const position = photoViewer.querySelector(".photo-viewer-position");
+  const info = photoViewer.querySelector(".photo-viewer-info");
+  const infoToggle = photoViewer.querySelector("[data-info-toggle]");
   const previous = photoViewer.querySelector("[data-prev]");
   const next = photoViewer.querySelector("[data-next]");
   const download = photoViewer.querySelector("[data-download-photo]");
@@ -48,6 +50,7 @@ if (typeof photoViewer?.showModal === "function") {
     download.href = link.dataset.download;
     const hidden = link.hasAttribute("data-hidden") ? " · Hidden from viewers" : "";
     position.textContent = `Photo ${index + 1} of ${links.length} · ${link.dataset.offset}${hidden}`;
+    if (!info.hidden) renderInfo();
     if (favorite) {
       const form = reviewForm(link);
       const hideButton = form?.querySelector("[data-visibility]");
@@ -62,6 +65,13 @@ if (typeof photoViewer?.showModal === "function") {
       }
     }
     updateControls();
+  }
+
+  function renderInfo() {
+    const details = links[index].parentElement.querySelector(".photo-details-source");
+    if (info.contains(document.activeElement)) infoToggle.focus({preventScroll: true});
+    info.replaceChildren(details.content.cloneNode(true));
+    info.scrollTop = 0;
   }
 
   function transformAt(offset) {
@@ -143,6 +153,12 @@ if (typeof photoViewer?.showModal === "function") {
   }
   previous.addEventListener("click", () => slideTo(index - 1));
   next.addEventListener("click", () => slideTo(index + 1));
+  infoToggle.addEventListener("click", () => {
+    info.hidden = !info.hidden;
+    infoToggle.setAttribute("aria-expanded", String(!info.hidden));
+    if (info.hidden) info.replaceChildren();
+    else renderInfo();
+  });
   photoViewer.querySelector("[data-close]").addEventListener("click", () => photoViewer.close());
   photoViewer.addEventListener("close", () => {
     gesture = undefined;
@@ -150,6 +166,7 @@ if (typeof photoViewer?.showModal === "function") {
     animation = undefined;
     track.style.removeProperty("transform");
     for (const image of track.children) image.removeAttribute("src");
+    info.replaceChildren();
     const returnLink = links.find((link) => link.href === openerUrl) ?? links[index] ?? gallery;
     returnLink.focus({preventScroll: true});
   });

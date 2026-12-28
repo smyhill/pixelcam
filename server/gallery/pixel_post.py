@@ -31,7 +31,7 @@ def message_context(album, album_url):
     }
 
 
-def preview_jpeg(photo, *, retry_io=False):
+def preview_jpeg(photo, *, retry_io=False, max_size=(1200, 1200)):
     if photo is None:
         return None
     try:
@@ -50,7 +50,7 @@ def preview_jpeg(photo, *, retry_io=False):
             if original.width * original.height > MAX_PIXELS:
                 return None
             image = ImageOps.exif_transpose(original).convert("RGB")
-            image.thumbnail((1200, 1200), Image.Resampling.LANCZOS)
+            image.thumbnail(max_size, Image.Resampling.LANCZOS)
             output = BytesIO()
             image.save(output, "JPEG", quality=85, optimize=True)
             return output.getvalue()

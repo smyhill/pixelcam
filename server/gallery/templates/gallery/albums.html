@@ -2,6 +2,7 @@
 {% block title %}Albums · PixelCam{% endblock %}
 {% block content %}
   <h1>Albums</h1>
+  {% include 'gallery/gallery_views.html' with current='albums' %}
   <div class="album-grid">
   {% for album in albums %}
     {% with cover=album.display_cover photo_count=album.visible_photo_list|length %}

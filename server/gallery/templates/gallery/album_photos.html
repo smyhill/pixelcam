@@ -12,6 +12,7 @@
         <img src="{% url 'photo' photo.pk %}" alt="Photo at {{ photo.offset_seconds|floatformat:1 }} seconds"
              width="{{ photo.width }}" height="{{ photo.height }}" loading="lazy">
       </a>
+      {% include 'gallery/photo_details.html' %}
       <figcaption>
         <div class="photo-caption">
           <span>+{{ photo.offset_seconds|floatformat:1 }} s</span>

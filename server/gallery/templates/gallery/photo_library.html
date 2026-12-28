@@ -1,0 +1,29 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Photos · PixelCam{% endblock %}
+{% block content %}
+  <h1>Photos</h1>
+  {% include 'gallery/gallery_views.html' with current='photos' %}
+  <div id="photo-library" class="library-grid" data-photo-gallery tabindex="-1">
+    {% for photo in photos %}
+      <div class="library-tile{% if photo.is_hidden %} library-tile-hidden{% endif %}">
+        <a class="photo-open" href="{% url 'photo' photo.pk %}" data-download="{% url 'download' photo.pk %}"
+           data-offset="+{{ photo.offset_seconds|floatformat:1 }} s"{% if photo.is_hidden %} data-hidden{% endif %}>
+          <img src="{% url 'photo_thumbnail' photo.pk %}" alt="{{ photo.album.title }} at {{ photo.offset_seconds|floatformat:1 }} seconds"
+               width="384" height="384" loading="lazy" decoding="async">
+          {% if photo.is_hidden %}<span class="library-visibility">Hidden</span>{% endif %}
+        </a>
+        {% include 'gallery/photo_details.html' %}
+      </div>
+    {% empty %}
+      <p>No photos to show yet.</p>
+    {% endfor %}
+  </div>
+  {% if photos.has_other_pages %}
+    <nav class="library-pages" aria-label="Photo pages">
+      {% if photos.has_previous %}<a href="?page={{ photos.previous_page_number }}">Newer photos</a>{% endif %}
+      <span>Page {{ photos.number }} of {{ photos.paginator.num_pages }}</span>
+      {% if photos.has_next %}<a href="?page={{ photos.next_page_number }}">Older photos</a>{% endif %}
+    </nav>
+  {% endif %}
+  {% include 'gallery/photo_viewer.html' %}
+{% endblock %}
