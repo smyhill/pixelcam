@@ -1,4 +1,5 @@
 from contextlib import closing
+from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -12,13 +13,14 @@ from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 from gallery.models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from gallery.outbox import process_next_job
 from gallery.telemetry import COLUMNS
 
-from .models import Device
+from .models import Device, Transfer
 
 
 class DeviceApiTests(TestCase):
@@ -107,6 +109,74 @@ class DeviceApiTests(TestCase):
         self.assertTrue(Album.objects.get().ready)
         self.assertFalse(Album.objects.get().published)
         self.assertEqual(Photo.objects.get().file_path.read_bytes(), self.jpeg)
+
+    def test_owner_sync_status_follows_upload_pause_resume_and_completion(self):
+        owner = get_user_model().objects.create_superuser("owner")
+        self.client.force_login(owner)
+        status_url = reverse("sync_status")
+        album_url = reverse("album", args=[self.session_id])
+        device = Device.objects.get(name="Freenove")
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.assertEqual(self.register(token="bad").status_code, 401)
+            device.refresh_from_db()
+            self.assertIsNone(device.last_seen_at)
+            empty = self.client.get(status_url)
+            self.assertContains(empty, "No check-in recorded yet.")
+            self.assertContains(empty, "No walks have started uploading yet.")
+
+            self.assertEqual(self.register().status_code, 201)
+            device.refresh_from_db()
+            self.assertIsNotNone(device.last_seen_at)
+            uploading = self.client.get(status_url)
+            self.assertContains(uploading, "Last check-in")
+            self.assertContains(uploading, "Uploading")
+            self.assertContains(uploading, "0 photos received")
+            self.assertNotContains(uploading, album_url)
+            self.assertIn("no-store", uploading["Cache-Control"])
+
+            stale_at = timezone.now() - timedelta(minutes=6)
+            Transfer.objects.filter(pk=self.session_id).update(last_activity_at=stale_at)
+            Device.objects.filter(pk=device.pk).update(last_seen_at=stale_at)
+            self.assertContains(self.client.get(status_url), "Waiting to resume")
+            self.assertEqual(self.register().status_code, 200)
+            self.assertEqual(self.upload().status_code, 201)
+            self.assertEqual(self.upload().status_code, 200)
+            resumed = self.client.get(status_url)
+            self.assertContains(resumed, "Uploading")
+            self.assertContains(resumed, "1 photo received")
+            self.assertNotContains(resumed, "Waiting to resume")
+            device.refresh_from_db()
+            self.assertGreater(device.last_seen_at, stale_at)
+
+            self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+            completed_at = Transfer.objects.get(pk=self.session_id).last_activity_at
+            self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+            self.assertEqual(Transfer.objects.get(pk=self.session_id).last_activity_at, completed_at)
+            done = self.client.get(status_url)
+            self.assertContains(done, ">Complete</span>")
+            self.assertContains(done, f'href="{album_url}"')
+            self.assertContains(done, "1 photo received")
+            self.assertNotContains(done, "Uploading")
+
+            Transfer.objects.filter(pk=self.session_id).update(last_activity_at=None)
+            self.assertContains(self.client.get(status_url), ">Complete</span>")
+
+    def test_sync_status_page_and_navigation_are_owner_only(self):
+        status_url = reverse("sync_status")
+        home = reverse("albums")
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        self.assertRedirects(self.client.get(status_url), f"/accounts/login/?next={status_url}")
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            for user in (users.create_user("viewer"), users.create_superuser("other-admin")):
+                with self.subTest(user=user.username):
+                    self.client.force_login(user)
+                    self.assertNotContains(self.client.get(home), f'href="{status_url}"')
+                    self.assertEqual(self.client.get(status_url).status_code, 403)
+
+            self.client.force_login(owner)
+            self.assertContains(self.client.get(home), f'href="{status_url}"')
 
     def test_corrupt_upload_and_missing_file_on_retry(self):
         self.assertEqual(self.register().status_code, 201)

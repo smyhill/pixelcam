@@ -13,7 +13,9 @@ from uuid import UUID
 from django.core.cache import cache
 from django.core.exceptions import BadRequest, RequestDataTooBig
 from django.db import transaction
+from django.db.models import Q
 from django.http import JsonResponse
+from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import csrf_exempt
 from PIL import Image
@@ -55,6 +57,10 @@ def authenticate(request):
         device = Device.objects.filter(pk=UUID(hex=match[1]), enabled=True).first()
         if device and compare_digest(device.token_digest, sha256(token.encode("ascii")).hexdigest()):
             bounded_rate(f"device:{device.pk}", 600)
+            seen_at = timezone.now()
+            Device.objects.filter(pk=device.pk).filter(
+                Q(last_seen_at__isnull=True) | Q(last_seen_at__lt=seen_at),
+            ).update(last_seen_at=seen_at)
             return device
     bounded_rate(f"device-auth:{request.META.get('REMOTE_ADDR')}", 30)
     raise ApiError("unauthorized", 401)
@@ -160,12 +166,14 @@ def register_session(request, device):
                 raise ApiError("session_not_found", 404)
             if (transfer.started_at, transfer.firmware_version) != (started_at, firmware):
                 raise ApiError("session_conflict", 409)
+            transfer.record_activity()
             return {"status": "registered", "session_id": str(session_id)}, 200
         if Album.objects.filter(pk=session_id).exists():
             raise ApiError("session_conflict", 409)
         album = Album.objects.create(id=session_id, duration_ms=0, ready=False)
         Transfer.objects.create(
-            album=album, device=device, started_at=started_at, firmware_version=firmware
+            album=album, device=device, started_at=started_at, firmware_version=firmware,
+            last_activity_at=timezone.now(),
         )
     return {"status": "registered", "session_id": str(session_id)}, 201
 
@@ -276,6 +284,7 @@ def capture(request, device):
             store_file(photo.file_path, raw, digest)
             photo.save(force_insert=True)
             status = 201
+        transfer.record_activity()
     return {"status": "stored", "photo_id": str(photo_id)}, status
 
 
@@ -308,6 +317,7 @@ def upload_telemetry(request, device, session_id):
         store_file(telemetry.file_path, raw, digest)
         if created:
             telemetry.save(force_insert=True)
+        transfer.record_activity()
     return {"status": "stored", "row_count": len(readings)}, 201 if created else 200
 
 
@@ -371,7 +381,8 @@ def complete_session(request, device, session_id):
             raise ApiError("telemetry_not_declared", 409)
         if transfer.completion is None:
             transfer.completion = manifest
-            transfer.save(update_fields=["completion"])
+            transfer.last_activity_at = timezone.now()
+            transfer.save(update_fields=["completion", "last_activity_at"])
             transfer.album.duration_ms = duration
             transfer.album.ready = True
             if any(photo.device_metadata["trigger_source"] == "synthetic_hr"

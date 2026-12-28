@@ -106,6 +106,8 @@ For a one-shot simulated walk, send `z` over serial before switching to the USB 
 
 If Wi-Fi drops during sync, the board rejoins and retries the affected request using the same IDs and file digests. Each request has up to four attempts with increasing backoff. A queued walk stays pending on microSD if those attempts run out. The board checks again on its own and resumes pending walks after reboot. The bench replay accepts `--sync --drop-test` to test temporary drops on the Freenove alone and `--auto-sync` to check automatic upload.
 
+Open **Sync status** as the owner to see each device's last check-in and recent uploads. An incomplete upload shows **Uploading** while it has recent activity, and **Waiting to resume** after five minutes without activity. **Complete** links to the verified album. Offline walks appear after the device starts sending them, and an idle board with no uploads does not send check-ins.
+
 To run the synthetic HTTPS smoke test, create a separate simulator device and pass the trusted certificate to the client.
 
 ```sh

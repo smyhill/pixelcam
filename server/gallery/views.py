@@ -1,4 +1,5 @@
 import csv
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -6,12 +7,16 @@ from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q
+from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from device_api.models import Device, Transfer
 
 from .forms import AlbumTitleForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
@@ -75,6 +80,23 @@ def photo_library(request):
     photos = accessible_photos(request.user).order_by("-album__imported_at", "-offset_ms", "-burst_index", "id")
     page = Paginator(photos, 72).get_page(request.GET.get("page"))
     return render(request, "gallery/photo_library.html", {"photos": page, "can_review_drafts": is_owner(request.user)})
+
+
+@never_cache
+@login_required
+@require_safe
+def sync_status(request):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    devices = Device.objects.only("name", "enabled", "last_seen_at").order_by("-enabled", "name", "id")
+    transfers = Transfer.objects.select_related("album", "device").defer("completion", "device__token_digest").annotate(
+        photo_count=Count("album__photos"),
+        last_upload_at=Coalesce("last_activity_at", "album__imported_at"),
+    ).order_by("-last_upload_at", "album_id")
+    page = Paginator(transfers, 25).get_page(request.GET.get("page"))
+    return render(request, "gallery/sync_status.html", {
+        "devices": devices, "transfers": page, "recent_upload_cutoff": timezone.now() - timedelta(minutes=5),
+    })
 
 
 @never_cache

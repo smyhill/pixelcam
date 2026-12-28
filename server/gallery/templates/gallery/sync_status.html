@@ -1,0 +1,73 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Sync status · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <div class="sync-heading">
+    <h1>Sync status</h1>
+    <a href="{{ request.get_full_path }}">Refresh status</a>
+  </div>
+  <section class="sync-section" aria-labelledby="sync-devices">
+    <h2 id="sync-devices">Devices</h2>
+    <p>Check-ins are recorded when a device contacts PixelCam to sync.</p>
+    <ul class="sync-list" role="list">
+      {% for device in devices %}
+        <li class="sync-card">
+          <h3>{{ device.name }}</h3>
+          {% if not device.enabled %}<span class="sync-badge">Disabled</span>{% endif %}
+          <p>
+            {% if device.last_seen_at %}
+              Last check-in <time datetime="{{ device.last_seen_at|date:'c' }}">{{ device.last_seen_at|date:'M j, Y, H:i:s T' }}</time>
+            {% else %}
+              No check-in recorded yet.
+            {% endif %}
+          </p>
+        </li>
+      {% empty %}
+        <li>No devices have been set up.</li>
+      {% endfor %}
+    </ul>
+  </section>
+  <section class="sync-section" aria-labelledby="sync-walks">
+    <h2 id="sync-walks">Walk uploads</h2>
+    <ul class="sync-list" role="list">
+      {% for transfer in transfers %}
+        <li class="sync-card">
+          {% if transfer.album.ready %}
+            <h3><a href="{% url 'album' transfer.album_id %}">{{ transfer.album.title }}</a></h3>
+            <span class="sync-badge sync-complete">Complete</span>
+          {% else %}
+            <h3>{{ transfer.album.title }}</h3>
+            {% if transfer.last_upload_at >= recent_upload_cutoff %}
+              <span class="sync-badge sync-uploading">Uploading</span>
+            {% else %}
+              <span class="sync-badge">Waiting to resume</span>
+            {% endif %}
+          {% endif %}
+          <p>{{ transfer.device.name }} · {{ transfer.photo_count }} photo{{ transfer.photo_count|pluralize }} received</p>
+          <p>
+            {% if transfer.started_at %}
+              Walk started <time datetime="{{ transfer.started_at|date:'c' }}">{{ transfer.started_at|date:'M j, Y, H:i:s T' }}</time>
+            {% else %}
+              Upload started <time datetime="{{ transfer.album.imported_at|date:'c' }}">{{ transfer.album.imported_at|date:'M j, Y, H:i:s T' }}</time>
+            {% endif %}
+          </p>
+          {% if transfer.last_activity_at %}
+            <p>
+              {% if transfer.album.ready %}Completed{% else %}Last upload activity{% endif %}
+              <time datetime="{{ transfer.last_activity_at|date:'c' }}">{{ transfer.last_activity_at|date:'M j, Y, H:i:s T' }}</time>
+            </p>
+          {% endif %}
+        </li>
+      {% empty %}
+        <li>No walks have started uploading yet.</li>
+      {% endfor %}
+    </ul>
+    {% if transfers.has_other_pages %}
+      <nav class="library-pages" aria-label="Upload history pages">
+        {% if transfers.has_previous %}<a href="?page={{ transfers.previous_page_number }}">Newer uploads</a>{% endif %}
+        <span>Page {{ transfers.number }} of {{ transfers.paginator.num_pages }}</span>
+        {% if transfers.has_next %}<a href="?page={{ transfers.next_page_number }}">Older uploads</a>{% endif %}
+      </nav>
+    {% endif %}
+  </section>
+{% endblock %}

@@ -243,3 +243,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The owner's Albums homepage lists ready drafts newest first with visible and hidden photo counts. Review opens the first visible photo in the swipe viewer, or the first hidden photo if every photo is hidden. Drafts without photos open their album page. Published albums leave the queue.
 - Passed 41 gallery and device API tests and five hosted settings tests. Verified direct entry, swiping, hide and restore, counts, publication, and viewer access in a phone-sized browser with synthetic photos.
 - Deployed `9ae1ce6` to Render. Verified newest-first ordering, counts after hiding, the swipe-viewer asset, and owner-only access over HTTPS on `pixelcam.myhill.net`. Removed the synthetic drafts, images, account, and sessions afterward.
+
+## Owner sync status
+
+- The owner can see each device's last authenticated sync check-in and a history of walk uploads with received photo counts. Recent incomplete uploads show Uploading, and uploads with five minutes of inactivity show Waiting to resume. Verified uploads link to the completed album. The page preserves older completed transfers and shows a check-in only once the device contacts the updated server.
+- Passed 43 gallery and device API tests and five hosted settings tests. Used simulated HTTPS uploads to verify check-in, retries, photo counts, and completion. Checked the menu, status labels, and completed album link at phone size.
