@@ -10,8 +10,8 @@
 #include <SD_MMC.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_netif_sntp.h>
 #include <esp_random.h>
-#include <esp_sntp.h>
 #include <mbedtls/sha256.h>
 #include <sys/time.h>
 
@@ -24,8 +24,9 @@ namespace {
 constexpr size_t kMaxJpegBytes = 3 * 1024 * 1024;
 constexpr size_t kMaxTelemetryBytes = 512 * 1024;
 constexpr uint32_t kNetworkWaitMs = 12000;
-// Allow two 15-second SNTP failovers and the startup delay.
-constexpr uint32_t kClockWaitMs = 39000;
+// Each distinct provider gets time for the SDK's randomized startup and a reply.
+constexpr uint32_t kClockSourceWaitMs = 8000;
+constexpr const char *kClockSources[] = {"time.cloudflare.com", "time.apple.com", "pool.ntp.org"};
 constexpr uint32_t kHttpTimeoutMs = 15000;
 constexpr uint8_t kRequestAttempts = 4;
 constexpr uint32_t kInitialBackoffMs = 300;
@@ -46,19 +47,44 @@ struct AutomaticSync {
 };
 
 AutomaticSync automaticSync;
-bool clockSyncStarted = false;
+bool clockSyncAttempted = false;
 
 bool homeWiFiConnected() {
   return WiFi.getMode() == WIFI_STA && WiFi.isConnected() && WiFi.SSID() == kSyncSsid;
 }
 
 void joinHomeWiFi() {
-  clockSyncStarted = false;
+  clockSyncAttempted = false;
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
   WiFi.setSleep(false);
   WiFi.begin(kSyncSsid, kSyncPassword);
+}
+
+void synchronizeNetworkClock() {
+  const uint32_t started = millis();
+  for (const char *source : kClockSources) {
+    if (!WiFi.isConnected()) {
+      break;
+    }
+    const esp_sntp_config_t config = ESP_NETIF_SNTP_DEFAULT_CONFIG(source);
+    const esp_err_t initialized = esp_netif_sntp_init(&config);
+    if (initialized != ESP_OK) {
+      Serial.printf("SYNC could not start clock sync: %s\n", esp_err_to_name(initialized));
+      break;
+    }
+    const esp_err_t result = esp_netif_sntp_sync_wait(pdMS_TO_TICKS(kClockSourceWaitMs));
+    esp_netif_sntp_deinit();
+    timeval utc{};
+    if (result == ESP_OK && gettimeofday(&utc, nullptr) == 0 && utc.tv_sec >= kEarliestValidClock &&
+        deviceCaptureClock().anchor(captureUptimeMs(), static_cast<uint64_t>(utc.tv_sec) * 1000 + utc.tv_usec / 1000)) {
+      Serial.printf("SYNC clock ready after %" PRIu32 " ms via %s\n", millis() - started, source);
+      return;
+    }
+    Serial.printf("SYNC clock unavailable from %s; trying the next source\n", source);
+  }
+  Serial.println("SYNC could not synchronize the clock");
 }
 
 bool connectNetwork(bool acquireCaptureTime = false) {
@@ -71,31 +97,14 @@ bool connectNetwork(bool acquireCaptureTime = false) {
     }
     Serial.println("SYNC Wi-Fi connected");
   }
-  if (time(nullptr) >= kEarliestValidClock &&
-      (!acquireCaptureTime || deviceCaptureClock().synchronized())) {
-    return true;
+  const bool needsClock = time(nullptr) < kEarliestValidClock ||
+                          (acquireCaptureTime && !deviceCaptureClock().synchronized());
+  if (needsClock && !clockSyncAttempted) {
+    clockSyncAttempted = true;
+    synchronizeNetworkClock();
   }
-  if (!clockSyncStarted) {
-    configTime(0, 0, "time.apple.com", "time.cloudflare.com", "pool.ntp.org");
-    clockSyncStarted = true;
-  }
-  const uint32_t started = millis();
-  while (millis() - started < kClockWaitMs && WiFi.isConnected()) {
-    if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
-      timeval utc{};
-      if (gettimeofday(&utc, nullptr) == 0 && utc.tv_sec >= kEarliestValidClock &&
-          deviceCaptureClock().anchor(captureUptimeMs(), static_cast<uint64_t>(utc.tv_sec) * 1000 + utc.tv_usec / 1000)) {
-        Serial.printf("SYNC clock ready after %" PRIu32 " ms\n", millis() - started);
-        return true;
-      }
-    }
-    delay(100);
-  }
-  if (time(nullptr) < kEarliestValidClock) {
-    Serial.println("SYNC could not set the TLS clock");
-    return false;
-  }
-  return true;
+  return WiFi.isConnected() && time(nullptr) >= kEarliestValidClock &&
+         (!acquireCaptureTime || deviceCaptureClock().synchronized());
 }
 
 bool validId(const char *id) {
