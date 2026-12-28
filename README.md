@@ -73,6 +73,12 @@ Start a Polar walk with `r` and end it with `e`. The Freenove records to microSD
 
 For bench work, `s` starts a card-only session and `a` starts a simulated walk that will auto-sync after `e`. Older sessions and card-only bench sessions can still be sent with `y <session-id>`.
 
+### Start and end from the board
+
+With the Freenove already powered, hold its **BOOT** button for about a second and release. The RGB LED turns blue when the walk starts. Hold and release again to end the walk. Amber means the completed session is queued, green means the local gallery acknowledged it, and red means the board hit a fault. Release BOOT before powering on because GPIO0 selects the ESP32-S3 boot mode.
+
+For a one-shot simulated walk, send `z` over serial before switching to the USB power bank. Start with BOOT, then wait for the RGB LED to turn purple once the simulated trace and burst finish. Use BOOT again to end and queue the session. After the one-shot test, BOOT uses the configured Polar sensor for future walks.
+
 If Wi-Fi drops during sync, the board rejoins and retries the affected request using the same IDs and file digests. Each request has up to four attempts with increasing backoff. A queued walk stays pending on microSD if those attempts run out. The board checks again on its own and resumes pending walks after reboot. The bench replay accepts `--sync --drop-test` to test temporary drops on the Freenove alone and `--auto-sync` to check automatic upload.
 
 To run the synthetic HTTPS smoke test, create a separate simulator device and pass the trusted certificate to the client.

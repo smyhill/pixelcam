@@ -8,6 +8,7 @@
 #include "offline_session.h"
 #include "device_sync.h"
 #include "polar_receiver.h"
+#include "walk_button.h"
 
 namespace {
 constexpr char kPhotoDirectory[] = "/pixelcam";
@@ -19,6 +20,12 @@ constexpr uint32_t kTelemetryIntervalMs = 1000;
 constexpr uint32_t kHeartRateFreshMs = 3000;
 constexpr uint32_t kPowerBankIdleMs = 10 * 1000UL;
 constexpr int kStatusLedPin = 48;
+constexpr int kWalkButtonPin = 0;
+constexpr char kButtonSimulationArm[] = "/pixelcam/button-sim.arm";
+constexpr char kButtonSimulationTmp[] = "/pixelcam/button-sim.tmp";
+constexpr char kButtonSimulationMarker[] = "simulated\n";
+constexpr unsigned int kSimulationSeconds = 54;
+constexpr uint32_t kSimulationIntervalMs = 25;
 constexpr char kPowerBankArm[] = "/pixelcam/power-bank.arm";
 constexpr char kPowerBankRunning[] = "/pixelcam/power-bank.running";
 constexpr char kPowerBankDone[] = "/pixelcam/power-bank.done";
@@ -34,6 +41,12 @@ OfflineSession session;
 HeartRateDetector heartRate;
 std::optional<PolarNotice> latestPolarSample;
 uint32_t lastPolarTelemetryTick = 0;
+WalkButton walkButton;
+bool buttonWalk = false;
+bool buttonSimulation = false;
+unsigned int nextSimulatedSecond = 0;
+uint32_t nextSimulatedSampleAt = 0;
+char buttonPendingSync[kUuidSize]{};
 
 bool initCamera() {
   if (!psramFound()) {
@@ -255,21 +268,11 @@ bool saveTelemetry(const HeartRateTelemetry &row) {
   return true;
 }
 
-void simulateHeartRate(const String &input) {
-  uint32_t atMs;
-  unsigned int bpm;
-  char contact;
-  char extra;
-  if (!session.active() || polarSession ||
-      sscanf(input.c_str(), "%" SCNu32 " %u %c %c", &atMs, &bpm, &contact, &extra) != 3 ||
-      bpm > 300 || (contact != 'y' && contact != 'n' && contact != 'u')) {
-    Serial.println("ERROR synthetic HR requires a bench session and h <time_ms> <bpm> <y|n|u>");
-    return;
-  }
+bool recordSimulatedHeartRate(uint32_t atMs, uint16_t bpm, char contact) {
   const HeartRateDecision result = heartRate.sample(atMs, bpm, contact != 'n');
   if (!result.accepted) {
     Serial.println("ERROR synthetic heart-rate timestamps must increase");
-    return;
+    return false;
   }
   HeartRateTelemetry row{bpm ? "sample" : "gap"};
   row.contact = contact == 'y' ? "yes" : contact == 'n' ? "no" : "unknown";
@@ -281,29 +284,45 @@ void simulateHeartRate(const String &input) {
   row.usable = bpm && contact != 'n';
   row.triggered = result.trigger.bpm != 0;
   if (!saveTelemetry(row)) {
-    return;
+    return false;
   }
   if (result.trigger.bpm) {
     Serial.printf("SYNTHETIC HR trigger bpm=%u baseline=%u at_ms=%" PRIu32 "\n",
                   result.trigger.bpm, result.trigger.baseline, result.trigger.atMs);
     capture(3, &result.trigger, true);
   }
-  Serial.printf("SYNTHETIC HR sample at_ms=%" PRIu32 "\n", atMs);
+  return !session.faulted();
 }
 
-void startSession(bool usePolar, bool autoSync) {
+void simulateHeartRate(const String &input) {
+  uint32_t atMs;
+  unsigned int bpm;
+  char contact;
+  char extra;
+  if (!session.active() || polarSession || buttonSimulation ||
+      sscanf(input.c_str(), "%" SCNu32 " %u %c %c", &atMs, &bpm, &contact, &extra) != 3 ||
+      bpm > 300 || (contact != 'y' && contact != 'n' && contact != 'u')) {
+    Serial.println("ERROR synthetic HR requires a bench session and h <time_ms> <bpm> <y|n|u>");
+    return;
+  }
+  if (recordSimulatedHeartRate(atMs, bpm, contact)) {
+    Serial.printf("SYNTHETIC HR sample at_ms=%" PRIu32 "\n", atMs);
+  }
+}
+
+bool startSession(bool usePolar, bool autoSync) {
   if (usePolar && !polarTargetConfigured()) {
     Serial.println("ERROR configure the Polar H10 sensor ID with p before starting a live session");
-    return;
+    return false;
   }
   if (!cameraReady || !cardReady || !sessionStorageReady || polarReceiverBusy() || session.active()) {
     Serial.println("ERROR cannot start session; check camera/card or end the current session");
-    return;
+    return false;
   }
   pauseAutomaticSync();
   if (!session.start(autoSync)) {
     Serial.println("ERROR could not start the on-card session");
-    return;
+    return false;
   }
   heartRate = HeartRateDetector{};
   polarSession = usePolar;
@@ -314,6 +333,119 @@ void startSession(bool usePolar, bool autoSync) {
     session.markFault();
     session.end();
     Serial.println("ERROR could not start the Polar H10 receiver");
+    return false;
+  }
+  return true;
+}
+
+void endSession() {
+  const bool autoSync = session.autoSyncRequested();
+  if (!session.end()) {
+    Serial.println("ERROR cannot finalize session; check status and card");
+    if (buttonWalk) {
+      rgbLedWrite(kStatusLedPin, 24, 0, 0);
+    }
+    return;
+  }
+  if (polarSession) {
+    polarSession = false;
+    stopPolarReceiver();
+  }
+  if (autoSync && !session.faulted()) {
+    notifyAutomaticSync();
+  }
+  if (buttonWalk) {
+    if (session.faulted()) {
+      rgbLedWrite(kStatusLedPin, 24, 0, 0);
+    } else {
+      memcpy(buttonPendingSync, session.lastCompleted(), sizeof(buttonPendingSync));
+      rgbLedWrite(kStatusLedPin, 24, 12, 0);
+    }
+  }
+  buttonWalk = false;
+  buttonSimulation = false;
+}
+
+bool buttonSimulationArmed() {
+  File marker = SD_MMC.open(kButtonSimulationArm, FILE_READ);
+  char contents[sizeof(kButtonSimulationMarker) - 1];
+  return marker && marker.size() == sizeof(contents) &&
+         marker.read(reinterpret_cast<uint8_t *>(contents), sizeof(contents)) == sizeof(contents) &&
+         memcmp(contents, kButtonSimulationMarker, sizeof(contents)) == 0;
+}
+
+void armButtonSimulation() {
+  if (!cardReady || !sessionStorageReady || session.active()) {
+    Serial.println("ERROR arm button simulation with the card mounted and no active session");
+    return;
+  }
+  if (buttonSimulationArmed()) {
+    Serial.println("BUTTON simulated walk armed");
+    return;
+  }
+  File marker = SD_MMC.open(kButtonSimulationTmp, FILE_WRITE);
+  if (!marker || marker.print(kButtonSimulationMarker) != sizeof(kButtonSimulationMarker) - 1) {
+    Serial.println("ERROR could not arm the button simulation");
+    return;
+  }
+  marker.flush();
+  marker.close();
+  if ((SD_MMC.exists(kButtonSimulationArm) && !SD_MMC.remove(kButtonSimulationArm)) ||
+      !SD_MMC.rename(kButtonSimulationTmp, kButtonSimulationArm) || !buttonSimulationArmed()) {
+    Serial.println("ERROR could not save the button simulation marker");
+    return;
+  }
+  Serial.println("BUTTON simulated walk armed");
+}
+
+void handleWalkButton() {
+  if (!walkButton.update(digitalRead(kWalkButtonPin) == LOW, millis())) {
+    return;
+  }
+  if (session.active()) {
+    if (buttonSimulation && nextSimulatedSecond < kSimulationSeconds && !session.faulted()) {
+      return;
+    }
+    endSession();
+    return;
+  }
+
+  const bool simulate = cardReady && buttonSimulationArmed();
+  if (simulate && (!cameraReady || !sessionStorageReady || polarReceiverBusy() ||
+                   !SD_MMC.remove(kButtonSimulationArm))) {
+    Serial.println("ERROR could not start the armed button simulation");
+    rgbLedWrite(kStatusLedPin, 24, 0, 0);
+    return;
+  }
+  if (!startSession(!simulate, true)) {
+    rgbLedWrite(kStatusLedPin, 24, 0, 0);
+    return;
+  }
+  buttonWalk = true;
+  buttonSimulation = simulate;
+  buttonPendingSync[0] = '\0';
+  nextSimulatedSecond = 0;
+  nextSimulatedSampleAt = millis();
+  rgbLedWrite(kStatusLedPin, 0, 0, 24);
+}
+
+void runButtonSimulation() {
+  if (!buttonSimulation || !session.active() || session.faulted() ||
+      nextSimulatedSecond >= kSimulationSeconds ||
+      static_cast<int32_t>(millis() - nextSimulatedSampleAt) < 0) {
+    return;
+  }
+  constexpr uint16_t baseline[] = {72, 75, 80, 78};
+  const unsigned int second = nextSimulatedSecond++;
+  const uint16_t bpm = second < 31 ? baseline[second % 4] : 111;
+  if (!recordSimulatedHeartRate(second * 1000UL, bpm, second == 31 ? 'n' : 'y')) {
+    rgbLedWrite(kStatusLedPin, 24, 0, 0);
+    return;
+  }
+  nextSimulatedSampleAt = millis() + kSimulationIntervalMs;
+  if (nextSimulatedSecond == kSimulationSeconds) {
+    rgbLedWrite(kStatusLedPin, 18, 0, 24);
+    Serial.println("BUTTON simulation ready to end");
   }
 }
 
@@ -479,18 +611,24 @@ void printStatus() {
   session.printStatus();
   Serial.printf("POLAR configured=%s receiver=%s\n", polarTargetConfigured() ? "yes" : "no",
                 polarReceiverBusy() ? "running" : "idle");
-  Serial.println("Commands: s local bench, a auto-sync bench, r Polar walk, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y manual sync, u unmount, ? status");
+  Serial.println("Commands: s local bench, a auto-sync bench, r Polar walk, z arm button simulation, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y manual sync, u unmount, ? status");
 }
 }  // namespace
 
 void setup() {
   Serial.begin(115200);
+  pinMode(kWalkButtonPin, INPUT_PULLUP);
   delay(750);
   Serial.println();
   loadPolarTarget();
   cameraReady = initCamera();
   cardReady = mountCard();
   sessionStorageReady = cardReady && session.recover();
+  if (cameraReady && sessionStorageReady) {
+    rgbLedWrite(kStatusLedPin, 8, 8, 8);
+  } else {
+    rgbLedWrite(kStatusLedPin, 24, 0, 0);
+  }
   if (cardReady && !sessionStorageReady) {
     Serial.println("ERROR session storage recovery failed");
   }
@@ -504,6 +642,8 @@ void setup() {
 }
 
 void loop() {
+  handleWalkButton();
+  runButtonSimulation();
   PolarNotice notice;
   if (readPolarNotice(notice)) {
     handlePolarNotice(notice);
@@ -511,7 +651,11 @@ void loop() {
   logPolarGap();
   if (!Serial.available()) {
     if (cardReady && sessionStorageReady && !session.active() && !polarReceiverBusy()) {
-      pollAutomaticSync();
+      const char *synced = pollAutomaticSync();
+      if (synced && strcmp(synced, buttonPendingSync) == 0) {
+        buttonPendingSync[0] = '\0';
+        rgbLedWrite(kStatusLedPin, 0, 24, 0);
+      }
     }
     delay(10);
     return;
@@ -547,6 +691,9 @@ void loop() {
     case 'r':
       startSession(true, true);
       break;
+    case 'z':
+      armButtonSimulation();
+      break;
     case 'p': {
       String id = Serial.readStringUntil('\n');
       id.trim();
@@ -568,21 +715,9 @@ void loop() {
       }
       break;
     }
-    case 'e': {
-      const bool autoSync = session.autoSyncRequested();
-      if (!session.end()) {
-        Serial.println("ERROR cannot finalize session; check status and card");
-      } else {
-        if (polarSession) {
-          polarSession = false;
-          stopPolarReceiver();
-        }
-        if (autoSync && !session.faulted()) {
-          notifyAutomaticSync();
-        }
-      }
+    case 'e':
+      endSession();
       break;
-    }
     case 'c':
       capture(1);
       break;

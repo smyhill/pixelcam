@@ -94,6 +94,12 @@
 - Built and flashed the updated firmware. Ended a 3.386-second simulated walk without sending `y`. The board joined home Wi-Fi automatically and uploaded one private draft containing three decoded JPEGs and all 54 telemetry rows. The saved CSV matched the card copy byte for byte.
 - Reset the board after ending a separate one-row session and before its first Wi-Fi check. The board found and uploaded the pending session on reboot and skipped the earlier session with a receipt. All photos and telemetry stayed off GitHub.
 
+## Standalone walk button
+
+- Pushed `d1b0bcc` to `origin/main`. Added a debounced hold-and-release gesture on the Freenove's onboard BOOT button, with RGB status for recording, simulation complete, queued, uploaded and fault. Native tests passed for boot holds, contact bounce, short taps and repeated deliberate presses.
+- Flashed the Freenove and armed a one-shot synthetic session. Simon disconnected USB data, powered the board from the power bank, and used BOOT to start and end the walk. The local API received a completed session while the Mac had no Freenove serial port.
+- Verified a single burst, three decodable JPEGs and 54 simulated telemetry rows in the private local gallery. The board recorded 39.329 seconds between the button actions. The photos and telemetry stayed off GitHub. A real Polar walk remains untested.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.

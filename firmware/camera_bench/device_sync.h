@@ -2,5 +2,5 @@
 
 bool syncCompletedSession(const char *sessionId, bool simulateDrop = false);
 void notifyAutomaticSync();
-void pollAutomaticSync();
+const char *pollAutomaticSync();
 void pauseAutomaticSync();

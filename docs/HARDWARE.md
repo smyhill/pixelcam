@@ -9,6 +9,8 @@ Target is the Freenove FNK0085 red ESP32-S3 WROOM N16R8 camera board. The bench 
 | Camera D0 through D7 | 11, 9, 8, 10, 12, 18, 17, 16 |
 | Camera PWDN / RESET | Neither assigned by the Freenove profile |
 | SD_MMC 1-bit CMD / CLK / D0 | 38 / 39 / 40 |
+| Onboard BOOT button | 0, active low, used after startup |
+| Onboard RGB LED | 48 |
 
 The bench uses a 10 MHz XCLK and an OPI PSRAM framebuffer. It tries SVGA JPEG first. On the GC0308, the driver reports that JPEG is unsupported, so the sketch retries in VGA RGB565 and encodes the frame to JPEG in firmware. The ESP32-S3 profile uses QIO flash, a 16 MB partition table and UART serial over the USB bridge. The sketch does not format the card on mount failure.
 

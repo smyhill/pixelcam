@@ -424,7 +424,7 @@ void pauseAutomaticSync() {
   }
 }
 
-void pollAutomaticSync() {
+const char *pollAutomaticSync() {
   if (automaticSync.joining) {
     if (homeWiFiConnected()) {
       Serial.printf("AUTO SYNC uploading %s\n", automaticSync.pending.c_str());
@@ -432,25 +432,27 @@ void pollAutomaticSync() {
       Serial.printf("AUTO SYNC %s %s\n", transferred ? "complete" : "deferred",
                     automaticSync.pending.c_str());
       advanceAutomaticSync(transferred);
+      return transferred ? automaticSync.lastAttempted.c_str() : nullptr;
     } else if (static_cast<int32_t>(millis() - automaticSync.due) >= 0) {
       WiFi.mode(WIFI_OFF);
       Serial.println("AUTO SYNC waiting for configured Wi-Fi");
       advanceAutomaticSync(false);
     }
-    return;
+    return nullptr;
   }
   if (!automaticSync.discover || static_cast<int32_t>(millis() - automaticSync.due) < 0) {
-    return;
+    return nullptr;
   }
   automaticSync.pending = nextQueuedSession(automaticSync.lastAttempted);
   if (automaticSync.pending.isEmpty()) {
     automaticSync.discover = false;
-    return;
+    return nullptr;
   }
   Serial.printf("AUTO SYNC queued %s; joining configured Wi-Fi\n", automaticSync.pending.c_str());
   joinHomeWiFi();
   automaticSync.joining = true;
   automaticSync.due = millis() + kAutoJoinWindowMs;
+  return nullptr;
 }
 
 #else
@@ -460,6 +462,6 @@ bool syncCompletedSession(const char *, bool) {
 }
 
 void notifyAutomaticSync() {}
-void pollAutomaticSync() {}
+const char *pollAutomaticSync() { return nullptr; }
 void pauseAutomaticSync() {}
 #endif
