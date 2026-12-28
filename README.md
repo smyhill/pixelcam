@@ -69,7 +69,9 @@ printf 'https://%s:8443\n' "$lan_ip" > data/device-tls/origin
 
 Run `.venv/bin/python tools/configure-sync` in Terminal to supply Wi-Fi credentials locally, then build and flash. The generated firmware header and the credentials under `data/` are ignored by Git. If the Mac's IP changes, update the certificate and origin, then rebuild the device configuration.
 
-Record a session with `s`, `c` or `b`, and `e`. Send `y` followed by Enter to sync the last session ended since boot, or `y <session-id>` to select an older completed session. The originals stay on microSD. The board uploads any heart-rate CSV over HTTPS before asking the API to finalize the session. The gallery shows a draft only after the API verifies the entire manifest, including the telemetry digest and row count when present. A retry uses the same IDs and file digests.
+Record a session with `s`, `c` or `b`, and `e`. Send `y` followed by Enter to sync the last session ended since boot, or `y <session-id>` to select an older completed session. The originals stay on microSD. The board uploads any heart-rate CSV over HTTPS before asking the API to finalize the session. The gallery shows a draft only after the API verifies the entire manifest, including the telemetry digest and row count when present.
+
+If Wi-Fi drops during sync, the board rejoins and retries the affected request using the same IDs and file digests. Each request has up to four attempts with increasing backoff. If the connection stays down beyond those attempts, the session remains on microSD and can be synced later with `y <session-id>`. The bench replay accepts `--sync --drop-test` to force two temporary drops on the Freenove alone and verify that the server accepts both repeated uploads without creating duplicates.
 
 To run the synthetic HTTPS smoke test, create a separate simulator device and pass the trusted certificate to the client.
 

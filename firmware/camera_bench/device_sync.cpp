@@ -10,6 +10,7 @@
 #include <SD_MMC.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
+#include <esp_random.h>
 #include <mbedtls/sha256.h>
 
 #include <memory>
@@ -18,15 +19,21 @@ namespace {
 constexpr size_t kMaxJpegBytes = 3 * 1024 * 1024;
 constexpr size_t kMaxTelemetryBytes = 512 * 1024;
 constexpr uint32_t kNetworkWaitMs = 12000;
+constexpr uint8_t kRequestAttempts = 4;
+constexpr uint32_t kInitialBackoffMs = 300;
 constexpr time_t kEarliestValidClock = 1735689600;  // 2025-01-01 UTC.
 
 bool connectNetwork() {
-  WiFi.persistent(false);
-  WiFi.mode(WIFI_STA);
-  WiFi.begin(kSyncSsid, kSyncPassword);
-  if (WiFi.waitForConnectResult(kNetworkWaitMs) != WL_CONNECTED) {
-    Serial.println("ERROR sync Wi-Fi connection failed");
-    return false;
+  if (WiFi.getMode() != WIFI_STA || !WiFi.isConnected()) {
+    Serial.println("SYNC joining Wi-Fi");
+    WiFi.mode(WIFI_STA);
+    WiFi.setAutoReconnect(false);
+    WiFi.begin(kSyncSsid, kSyncPassword);
+    if (WiFi.waitForConnectResult(kNetworkWaitMs) != WL_CONNECTED) {
+      Serial.println("SYNC Wi-Fi connection unavailable");
+      return false;
+    }
+    Serial.println("SYNC Wi-Fi connected");
   }
   if (time(nullptr) >= kEarliestValidClock) {
     return true;
@@ -37,7 +44,7 @@ bool connectNetwork() {
     delay(100);
   }
   if (time(nullptr) < kEarliestValidClock) {
-    Serial.println("ERROR sync could not set the TLS clock");
+    Serial.println("SYNC could not set the TLS clock");
     return false;
   }
   return true;
@@ -63,50 +70,95 @@ bool readJson(const String &path, JsonDocument &document) {
   return file && !deserializeJson(document, file);
 }
 
-bool request(const char *method, const String &path, const String &contentType,
-             uint8_t *data, size_t size, const char *expectedStatus, const char *digest = nullptr) {
-  for (uint8_t attempt = 0; attempt < 2; ++attempt) {
-    WiFiClientSecure client;
-    client.setCACert(kSyncCertificate);
-    client.setHandshakeTimeout(5);
-    HTTPClient http;
-    http.setConnectTimeout(4500);
-    http.setTimeout(5000);
-    if (!http.begin(client, String(kSyncOrigin) + path)) {
-      break;
-    }
-    http.addHeader("Authorization", String("Bearer ") + kSyncToken);
-    http.addHeader("Content-Type", contentType);
-    if (digest) {
-      http.addHeader("X-Content-SHA256", digest);
-    }
-    const int status = http.sendRequest(method, data, size);
-    String response;
-    if (status == 200 || status == 201) {
-      response = http.getString();
-    }
-    http.end();
-    Serial.printf("SYNC %s HTTP %d\n", path.c_str(), status);
-    if (status == 200 || status == 201) {
-      JsonDocument result;
-      return !deserializeJson(result, response) && result["status"] == expectedStatus;
-    }
-    if (status >= 0 && status < 500 && status != 429) {
-      return false;
-    }
-    if (!attempt) {
-      delay(500);
-    }
-  }
-  return false;
-}
+class SyncTransport {
+ public:
+  explicit SyncTransport(bool simulateDrop)
+      : dropTelemetry_(simulateDrop), dropPhoto_(simulateDrop) {}
 
-bool postJson(const String &path, const JsonDocument &doc, const char *expectedStatus) {
+  bool request(const char *method, const String &path, const String &contentType,
+               uint8_t *data, size_t size, const char *expectedStatus,
+               const char *digest = nullptr) {
+    for (uint8_t attempt = 0; attempt < kRequestAttempts; ++attempt) {
+      if (attempt) {
+        const uint32_t backoff = kInitialBackoffMs << (attempt - 1);
+        Serial.printf("SYNC retry %s %s (%u/%u)\n", method, path.c_str(),
+                      attempt + 1, kRequestAttempts);
+        delay(backoff + esp_random() % 150);
+      }
+      if (!connectNetwork()) {
+        continue;
+      }
+      WiFiClientSecure client;
+      client.setCACert(kSyncCertificate);
+      client.setHandshakeTimeout(5);
+      HTTPClient http;
+      http.setConnectTimeout(4500);
+      http.setTimeout(5000);
+      http.setReuse(false);
+      if (!http.begin(client, String(kSyncOrigin) + path)) {
+        return false;
+      }
+      http.addHeader("Authorization", String("Bearer ") + kSyncToken);
+      http.addHeader("Content-Type", contentType);
+      if (digest) {
+        http.addHeader("X-Content-SHA256", digest);
+      }
+      const int status = http.sendRequest(method, data, size);
+      String response;
+      if (status == 200 || status == 201) {
+        response = http.getString();
+      }
+      http.end();
+      Serial.printf("SYNC %s %s HTTP %d\n", method, path.c_str(), status);
+      if (status == 200 || status == 201) {
+        JsonDocument result;
+        if (deserializeJson(result, response)) {
+          continue;  // The acknowledgement may have been cut short.
+        }
+        if (result["status"] != expectedStatus) {
+          return false;
+        }
+        if (!consumeTestDrop(path)) {
+          return true;
+        }
+        // The server accepted this upload. Deliberately discard the acknowledgement
+        // and turn off only this station, so the next attempt must reconnect and retry.
+        if (!WiFi.mode(WIFI_OFF) || WiFi.getMode() != WIFI_OFF) {
+          Serial.println("SYNC TEST could not disconnect the Freenove");
+          return false;
+        }
+        Serial.printf("SYNC TEST Wi-Fi dropped after %s %s\n", method, path.c_str());
+      } else if (status >= 0 && status < 500 && status != 408 && status != 429) {
+        return false;
+      }
+    }
+    return false;
+  }
+
+ private:
+  bool consumeTestDrop(const String &path) {
+    if (dropTelemetry_ && path.endsWith("/telemetry/")) {
+      dropTelemetry_ = false;
+      return true;
+    }
+    if (dropPhoto_ && path == "/api/v1/captures/") {
+      dropPhoto_ = false;
+      return true;
+    }
+    return false;
+  }
+
+  bool dropTelemetry_;
+  bool dropPhoto_;
+};
+
+bool postJson(SyncTransport &transport, const String &path, const JsonDocument &doc,
+              const char *expectedStatus) {
   String payload;
   serializeJson(doc, payload);
-  return request("POST", path, "application/json",
-                 reinterpret_cast<uint8_t *>(payload.begin()),
-                 payload.length(), expectedStatus);
+  return transport.request("POST", path, "application/json",
+                           reinterpret_cast<uint8_t *>(payload.begin()),
+                           payload.length(), expectedStatus);
 }
 
 bool sha256Hex(const uint8_t *data, size_t size, char (&digest)[65]) {
@@ -120,7 +172,7 @@ bool sha256Hex(const uint8_t *data, size_t size, char (&digest)[65]) {
   return true;
 }
 
-bool uploadPhoto(const String &folder, const char *id) {
+bool uploadPhoto(SyncTransport &transport, const String &folder, const char *id) {
   if (!validId(id)) {
     return false;
   }
@@ -169,11 +221,13 @@ bool uploadPhoto(const String &folder, const char *id) {
   memcpy(body.get() + header.length(), jpeg.get(), jpegSize);
   memcpy(body.get() + header.length() + jpegSize, footer.c_str(), footer.length());
   jpeg.reset();
-  return request("POST", "/api/v1/captures/", String("multipart/form-data; boundary=") + boundary,
-                 body.get(), length, "stored");
+  return transport.request("POST", "/api/v1/captures/",
+                           String("multipart/form-data; boundary=") + boundary,
+                           body.get(), length, "stored");
 }
 
-bool uploadTelemetry(const String &folder, const String &sessionPath, JsonDocument &manifest) {
+bool uploadTelemetry(SyncTransport &transport, const String &folder, const String &sessionPath,
+                     JsonDocument &manifest) {
   JsonObject telemetry = manifest["heart_rate_telemetry"].as<JsonObject>();
   if (!telemetry || telemetry["file"] != "heart-rate.csv" ||
       !telemetry["row_count"].is<unsigned long>() || telemetry["row_count"].as<unsigned long>() == 0) {
@@ -190,7 +244,8 @@ bool uploadTelemetry(const String &folder, const String &sessionPath, JsonDocume
     return false;
   }
   file.close();
-  if (!request("PUT", sessionPath + "/telemetry/", "text/csv", body.get(), length, "stored", digest)) {
+  if (!transport.request("PUT", sessionPath + "/telemetry/", "text/csv",
+                         body.get(), length, "stored", digest)) {
     return false;
   }
   telemetry["sha256"] = String(digest);
@@ -198,29 +253,31 @@ bool uploadTelemetry(const String &folder, const String &sessionPath, JsonDocume
   return true;
 }
 
-bool transferSession(const String &folder, const char *id, JsonDocument &manifest) {
+bool transferSession(SyncTransport &transport, const String &folder, const char *id,
+                     JsonDocument &manifest) {
   JsonDocument registration;
   registration["session_id"] = id;
   registration["started_at"] = manifest["started_at"];
   registration["firmware_version"] = "bench-sync-v1";
-  if (!postJson("/api/v1/sessions/", registration, "registered")) {
+  if (!postJson(transport, "/api/v1/sessions/", registration, "registered")) {
     return false;
   }
   const String sessionPath = String("/api/v1/sessions/") + id;
-  if (!manifest["heart_rate_telemetry"].isNull() && !uploadTelemetry(folder, sessionPath, manifest)) {
+  if (!manifest["heart_rate_telemetry"].isNull() &&
+      !uploadTelemetry(transport, folder, sessionPath, manifest)) {
     Serial.println("ERROR could not sync the session telemetry");
     return false;
   }
   for (JsonVariantConst photo : manifest["expected_photo_ids"].as<JsonArrayConst>()) {
-    if (!uploadPhoto(folder, photo.as<const char *>())) {
+    if (!uploadPhoto(transport, folder, photo.as<const char *>())) {
       return false;
     }
   }
-  return postJson(sessionPath + "/complete/", manifest, "complete");
+  return postJson(transport, sessionPath + "/complete/", manifest, "complete");
 }
 }  // namespace
 
-bool syncCompletedSession(const char *sessionId) {
+bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
   if (!validId(sessionId)) {
     Serial.println("ERROR sync requires y <completed session UUID>");
     return false;
@@ -235,7 +292,9 @@ bool syncCompletedSession(const char *sessionId) {
     return false;
   }
 
-  bool transferred = connectNetwork() && transferSession(folder, sessionId, manifest);
+  WiFi.persistent(false);
+  SyncTransport transport(simulateDrop);
+  const bool transferred = transferSession(transport, folder, sessionId, manifest);
   WiFi.mode(WIFI_OFF);
   if (transferred) {
     Serial.printf("SYNC complete %s\n", sessionId);
@@ -244,7 +303,7 @@ bool syncCompletedSession(const char *sessionId) {
 }
 
 #else
-bool syncCompletedSession(const char *) {
+bool syncCompletedSession(const char *, bool) {
   Serial.println("ERROR sync is not provisioned; run tools/configure-sync and reflash");
   return false;
 }

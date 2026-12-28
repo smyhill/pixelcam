@@ -512,11 +512,17 @@ void loop() {
     case 'y': {
       String id = Serial.readStringUntil('\n');
       id.trim();
+      const bool simulateDrop = id.startsWith("!");
+      if (simulateDrop) {
+        id.remove(0, 1);
+        id.trim();
+      }
       if (session.active() || !cardReady) {
         Serial.println("ERROR sync requires a mounted card and an ended session");
       } else if (polarReceiverBusy()) {
         Serial.println("ERROR wait for the Polar receiver to stop before syncing");
-      } else if (!syncCompletedSession(id.isEmpty() ? session.lastCompleted() : id.c_str())) {
+      } else if (!syncCompletedSession(id.isEmpty() ? session.lastCompleted() : id.c_str(),
+                                       simulateDrop)) {
         Serial.println("ERROR sync incomplete; all session files remain on microSD");
       }
       break;

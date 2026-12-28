@@ -34,6 +34,7 @@ class Replay:
         self.port = port
         self.triggers = 0
         self.photos = 0
+        self.sync_events = []
 
     def expect(self, pattern, timeout=10):
         until = monotonic() + timeout
@@ -48,6 +49,9 @@ class Replay:
                 print(line, flush=True)
             elif line.startswith("SAVED "):
                 self.photos += 1
+                print(line, flush=True)
+            elif line.startswith("SYNC "):
+                self.sync_events.append(line)
                 print(line, flush=True)
             match = re.fullmatch(pattern, line)
             if match:
@@ -75,7 +79,7 @@ class Replay:
         self.expect(rf"TELEMETRY END {session_id}")
         return bytes(output)
 
-    def run(self, readings, sync, telemetry_output=None):
+    def run(self, readings, sync, telemetry_output=None, drop_test=False):
         rest = int(median(readings))
         spike = min(300, max(rest + 20, (145 * rest + 99) // 100))
         if spike < rest + 15 or 100 * spike < 130 * rest:
@@ -109,7 +113,19 @@ class Replay:
                 output.write(payload)
             print(f"Verified {len(rows)} on-card telemetry rows: {telemetry_output}", flush=True)
         if sync:
-            self.send(f"y {session_id}", rf"SYNC complete {session_id}", timeout=60)
+            command = "y!" if drop_test else "y"
+            self.send(f"{command} {session_id}", rf"SYNC complete {session_id}", timeout=90)
+            if drop_test:
+                telemetry = f"/api/v1/sessions/{session_id}/telemetry/"
+                expected = {
+                    f"SYNC TEST Wi-Fi dropped after PUT {telemetry}",
+                    "SYNC TEST Wi-Fi dropped after POST /api/v1/captures/",
+                    f"SYNC PUT {telemetry} HTTP 200",
+                    "SYNC POST /api/v1/captures/ HTTP 200",
+                }
+                if not expected.issubset(self.sync_events) or self.sync_events.count("SYNC Wi-Fi connected") < 3:
+                    raise ValueError("The device did not reconnect and retry both uploads.")
+                print("Verified automatic Wi-Fi reconnect and idempotent telemetry and photo retries.", flush=True)
             print("Synced the synthetic test session to the private local gallery.", flush=True)
 
 
@@ -118,8 +134,11 @@ def main():
     parser.add_argument("csv", type=Path, help="CSV produced by log_heart_rate.py --simulate.")
     parser.add_argument("--port", required=True, help="The Freenove's verified USB serial port.")
     parser.add_argument("--sync", action="store_true", help="Sync to the configured local device API.")
+    parser.add_argument("--drop-test", action="store_true", help="Force Wi-Fi drops during bench sync.")
     parser.add_argument("--telemetry-output", type=Path, help="Read back the card CSV to a new local file.")
     args = parser.parse_args()
+    if args.drop_test and not args.sync:
+        parser.error("--drop-test requires --sync")
     try:
         readings = baseline_from_csv(args.csv)
         port = Serial(port=None, baudrate=115200, timeout=0.25, write_timeout=2)
@@ -128,7 +147,7 @@ def main():
         port.rts = False
         port.open()
         with port:
-            Replay(port).run(readings, args.sync, args.telemetry_output)
+            Replay(port).run(readings, args.sync, args.telemetry_output, args.drop_test)
     except (OSError, ValueError, KeyError, SerialException) as error:
         print(f"Replay failed: {error}", file=sys.stderr)
         return 1

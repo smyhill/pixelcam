@@ -82,6 +82,12 @@
 - Replayed a 3.088-second Freenove bench session. Telemetry arrived on the first sync attempt. After transient Wi-Fi timeouts, repeating sync for the same session finished the three JPEG uploads and finalized one draft. The board CSV read over USB and the synced file matched byte-for-byte across all 54 simulated rows.
 - Verified the local draft showed three photos, 72–111 simulated BPM and one burst trigger. Automated tests cover rejected malformed telemetry, duplicate uploads, ownership, missing telemetry and draft download permissions. Photos and CSVs stayed in ignored local storage and on microSD.
 
+## Wi-Fi drop recovery
+
+- Pushed `7d86324` to `origin/main`. The Freenove checks Wi-Fi before each attempt and automatically rejoins during an active upload. Transient HTTP and transport errors use bounded backoff and the same request payload, IDs and digests. The explicit session-end and sync controls still gate upload.
+- In a 3.081-second simulated recording, the board wrote three photos and 54 telemetry rows. During upload the test shut off the Freenove's Wi-Fi after the API accepted the telemetry and again after it accepted the first photo. The board reconnected both times, resent those uploads, received HTTP 200 for both retries, and finalized without another sync command.
+- Verified one local draft, three decodable JPEGs, and one CSV matching the card copy byte for byte. No captured media, telemetry or credentials were committed. A real H10 session remains untested.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
