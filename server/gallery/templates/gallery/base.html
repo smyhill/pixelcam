@@ -4,25 +4,44 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf7ef">
   <title>{% block title %}PixelCam{% endblock %}</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="{% static 'gallery/pixelcam-favicon.png' %}">
   <link rel="stylesheet" href="{% static 'gallery/journal.css' %}">
+  <script src="{% static 'gallery/site-controls.js' %}" defer></script>
 </head>
 <body>
   <header class="site-header">
     <div class="wrap menu">
-      <a class="wordmark" href="{% url 'albums' %}">PixelCam</a>
+      <a class="wordmark" href="{% url 'albums' %}">
+        <img src="{% static 'gallery/pixelcam-mark.png' %}" alt="" width="42" height="42">
+        <span>PixelCam</span>
+      </a>
       {% if user.is_authenticated %}
-        <nav class="account-menu" aria-label="Account">
-          {% if is_pixelcam_owner %}
-            <a href="{% url 'sync_status' %}"{% if request.resolver_match.url_name == 'sync_status' %} aria-current="page"{% endif %}>Sync status</a>
-            <a href="{% url 'backups' %}"{% if request.resolver_match.url_name == 'backups' %} aria-current="page"{% endif %}>Backups</a>
-            <a href="{% url 'invite_viewer' %}">Invite a viewer</a>
-          {% endif %}
-          <a href="{% url 'delivery_preferences' %}">Delivery preferences</a>
-          <form method="post" action="{% url 'logout' %}">
-            {% csrf_token %}<button class="text-button" type="submit">Sign out</button>
-          </form>
-        </nav>
+        <details class="site-popover" data-site-popover>
+          <summary class="popover-toggle"><span class="menu-icon" aria-hidden="true"></span> Menu</summary>
+          <nav class="popover-panel account-menu" aria-label="Main menu">
+            {% with page=request.resolver_match.url_name %}
+              <div class="menu-group">
+                <a href="{% url 'albums' %}"{% if page == 'albums' or page == 'album' %} aria-current="page"{% endif %}>Albums</a>
+                <a href="{% url 'photo_library' %}"{% if page == 'photo_library' %} aria-current="page"{% endif %}>Photos</a>
+              </div>
+              {% if is_pixelcam_owner %}
+                <div class="menu-group">
+                  <a href="{% url 'sync_status' %}"{% if page == 'sync_status' %} aria-current="page"{% endif %}>Sync status</a>
+                  <a href="{% url 'backups' %}"{% if page == 'backups' %} aria-current="page"{% endif %}>Backups</a>
+                  <a href="{% url 'invite_viewer' %}"{% if page == 'invite_viewer' %} aria-current="page"{% endif %}>Invite a viewer</a>
+                </div>
+              {% endif %}
+              <div class="menu-group">
+                <a href="{% url 'delivery_preferences' %}"{% if page == 'delivery_preferences' %} aria-current="page"{% endif %}>Delivery preferences</a>
+                <form method="post" action="{% url 'logout' %}">
+                  {% csrf_token %}<button class="text-button" type="submit">Sign out</button>
+                </form>
+              </div>
+            {% endwith %}
+          </nav>
+        </details>
       {% endif %}
     </div>
   </header>

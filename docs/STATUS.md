@@ -274,3 +274,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Chart markers and text links jump to the first accessible frame in a matched capture event. Simulated traces use the recorded virtual trigger time. Polar traces match a single eligible heart-rate event between triggers. Unmatched triggers show no photo link, and the chart identifies missing and unusable readings as gaps.
 - The publish form has separate choices for chart and per-photo heart-rate details, and for CSV downloads. New drafts default to private telemetry, and the migration preserves both kinds of access for previously published albums. The direct CSV route enforces the saved choice.
 - Passed 47 gallery and device API tests and five hosted settings tests. Verified legacy migration behavior in an isolated database and checked both modes on a phone-sized browser with a simulated session. A chart tap opened the matching photo, chart-only sharing denied the CSV URL, and CSV-only sharing downloaded the synthetic file with the chart absent.
+
+## Gallery navigation and branding
+
+- Added a compact dropdown menu, a camera mark and favicon, and refreshed gallery layouts and album cards. Draft titles open album pages, and tapping an individual photo opens its frame in the swipe viewer. Any signed-in viewer can copy or share a published album link. It continues to require PixelCam sign-in.
+- Album date labels use the recorded walk start or the earliest available photo timestamp. Albums without either display a labeled import date. The Freenove firmware currently writes null wall-clock timestamps for its offline captures.
+- Passed 49 gallery and device API tests and five hosted settings tests with freshly collected assets. At 320 and 390 pixels, verified menu dismissal, logo and favicon, album and photo navigation, both date labels, viewer link copying, and the sign-in requirement for link recipients.

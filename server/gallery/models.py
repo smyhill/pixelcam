@@ -34,6 +34,16 @@ class Album(models.Model):
         return self.duration_ms / 1000
 
     @property
+    def capture_time(self):
+        transfer = getattr(self, "transfer", None)
+        if transfer and transfer.started_at:
+            return transfer.started_at
+        photos = getattr(self, "visible_photo_list", None)
+        if photos is None:
+            photos = self.photos.all()
+        return min((stamp for photo in photos if (stamp := photo.captured_at)), default=None)
+
+    @property
     def display_cover(self):
         if self.cover_photo and self.cover_photo.album_id == self.pk and not self.cover_photo.is_hidden:
             return self.cover_photo
@@ -72,21 +82,26 @@ class Photo(models.Model):
         return self.offset_ms / 1000
 
     @property
-    def capture_details(self):
+    def captured_at(self):
         metadata = self.device_metadata if isinstance(self.device_metadata, dict) else {}
-        source = metadata.get("trigger_source")
         timestamp = metadata.get("captured_at")
         try:
             captured_at = parse_datetime(timestamp) if isinstance(timestamp, str) else None
         except (ValueError, OverflowError):
-            captured_at = None
+            return None
+        return captured_at if captured_at and timezone.is_aware(captured_at) else None
+
+    @property
+    def capture_details(self):
+        metadata = self.device_metadata if isinstance(self.device_metadata, dict) else {}
+        source = metadata.get("trigger_source")
         simulated = source == "synthetic_hr"
         prefix = "simulated_" if simulated else ""
         rate = metadata.get(prefix + "heart_rate_bpm")
         baseline = metadata.get(prefix + "baseline_bpm")
         measured = source in ("hr", "synthetic_hr")
         return {
-            "captured_at": captured_at if captured_at and timezone.is_aware(captured_at) else None,
+            "captured_at": self.captured_at,
             "trigger": PHOTO_TRIGGERS.get(source) if isinstance(source, str) else None,
             "simulated": simulated,
             "bpm": rate if measured and type(rate) is int and 0 < rate <= 300 else None,

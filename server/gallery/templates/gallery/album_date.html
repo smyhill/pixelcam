@@ -1,0 +1,3 @@
+{% with captured=album.capture_time %}
+  {% if captured %}Captured <time datetime="{{ captured|date:'c' }}">{{ captured|date:"M j, Y" }}</time>{% else %}Imported <time datetime="{{ album.imported_at|date:'c' }}">{{ album.imported_at|date:"M j, Y" }}</time>{% endif %}
+{% endwith %}

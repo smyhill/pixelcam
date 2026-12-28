@@ -3,13 +3,31 @@
 {% block title %}{{ album.title }} · PixelCam{% endblock %}
 {% block content %}
   <a class="back" href="{% url 'albums' %}">← Albums</a>
-  <div class="album-heading">
-    <h1>{{ album.title }}</h1>
-    {% if title_form %}
-      <span class="draft">{% if album.published %}Published{% else %}Draft{% endif %}</span>
+  <div class="album-intro">
+    <div>
+      <div class="album-heading">
+        <h1>{{ album.title }}</h1>
+        {% if title_form %}
+          <span class="draft">{% if album.published %}Published{% else %}Draft{% endif %}</span>
+        {% endif %}
+      </div>
+      <p class="album-meta"><span id="album-photo-count">{% include "gallery/album_photo_count.html" %}</span> · {{ album.duration_seconds|floatformat:1 }} seconds · {% include 'gallery/album_date.html' %}</p>
+    </div>
+    {% if share_url %}
+      <details class="site-popover album-share" data-site-popover data-album-share>
+        <summary class="popover-toggle">Share album</summary>
+        <div class="popover-panel share-panel">
+          <label for="album-share-url">Album link</label>
+          <input id="album-share-url" type="url" value="{{ share_url }}" readonly>
+          <div class="share-actions">
+            <button class="primary" type="button" data-copy-album hidden>Copy link</button>
+            <button class="secondary" type="button" data-native-share hidden>Share…</button>
+          </div>
+          <p class="share-status" role="status">Viewers need to sign in.</p>
+        </div>
+      </details>
     {% endif %}
   </div>
-  <p class="album-meta"><span id="album-photo-count">{% include "gallery/album_photo_count.html" %}</span> · {{ album.duration_seconds|floatformat:1 }} seconds · Capture date unavailable</p>
   {% if title_form %}
     <div class="album-review">
       {% if is_pixelcam_owner %}

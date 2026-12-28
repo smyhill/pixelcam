@@ -1,8 +1,10 @@
 {% extends 'gallery/base.html' %}
 {% block title %}Photos · PixelCam{% endblock %}
 {% block content %}
-  <h1>Photos</h1>
-  {% include 'gallery/gallery_views.html' with current='photos' %}
+  <div class="gallery-heading">
+    <h1>Photos</h1>
+    {% include 'gallery/gallery_views.html' with current='photos' %}
+  </div>
   <div id="photo-library" class="library-grid" data-photo-gallery tabindex="-1">
     {% for photo in photos %}
       {% include 'gallery/photo_library_tile.html' %}

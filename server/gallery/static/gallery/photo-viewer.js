@@ -230,7 +230,10 @@ if (typeof photoViewer?.showModal === "function") {
     slideTo(swiped ? index - Math.sign(dx) : index, offset);
   });
 
-  if (photoViewer.hasAttribute("data-open-on-load")) {
+  if (photoViewer.dataset.openPhoto) {
+    const link = links.find((photo) => photo.parentElement.id === photoViewer.dataset.openPhoto);
+    if (link) openPhoto(link);
+  } else if (photoViewer.hasAttribute("data-open-on-load")) {
     openPhoto(links.find((link) => !link.hasAttribute("data-hidden")) ?? links[0]);
   }
 }

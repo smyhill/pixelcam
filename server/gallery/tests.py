@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone as utc
 from email import policy
 from email.parser import BytesParser
 from io import BytesIO, StringIO
@@ -16,6 +16,8 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
+
+from device_api.models import Device, Transfer
 
 from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun, SessionTelemetry
 from .telemetry import COLUMNS
@@ -118,6 +120,7 @@ class GalleryImportTests(TestCase):
                   width=40, height=30, byte_count=25, sha256="0" * 64, is_hidden=is_hidden)
             for is_hidden in (False, True, True)
         ])
+        cover = recent.photos.get(is_hidden=False)
         users = get_user_model().objects
         owner = users.create_superuser("owner")
         home = reverse("albums")
@@ -140,17 +143,71 @@ class GalleryImportTests(TestCase):
             self.assertQuerySetEqual(page.context["drafts"], [recent, older, empty])
             self.assertQuerySetEqual(page.context["albums"], [published])
             self.assertContains(page, "1 visible · 2 hidden")
-            self.assertContains(page, f'href="{review}"')
+            self.assertContains(page, f'class="review-queue-details" href="{album}"')
+            self.assertContains(page, f'href="{album}?photo={cover.pk}"')
             self.assertContains(page, f'href="{reverse("album", args=[empty.pk])}"')
-            self.assertContains(page, "Open draft")
             self.assertNotContains(page, "Still syncing")
             self.assertContains(self.client.get(review), "data-open-on-load")
             self.assertNotContains(self.client.get(album), "data-open-on-load")
+            self.assertContains(self.client.get(f"{album}?photo={cover.pk}"), f'data-open-photo="photo-{cover.pk}"')
 
             publish = reverse("album_publication", args=[recent.pk])
             self.assertRedirects(self.client.post(publish, {"action": "publish"}), album)
             self.assertNotContains(self.client.get(home), review)
             self.assertNotContains(self.client.get(review), "data-open-on-load")
+
+    def test_album_dates_use_recorded_times_or_a_labeled_import_date(self):
+        self.import_fixture()
+        photo = Photo.objects.get()
+        self.client.force_login(get_user_model().objects.create_user("reviewer", is_staff=True))
+        album_url = reverse("album", args=[photo.album_id])
+        albums_url = reverse("albums")
+        imported_at = datetime(2026, 12, 27, 20, tzinfo=utc.utc)
+        Album.objects.filter(pk=photo.album_id).update(imported_at=imported_at)
+        for url in (album_url, albums_url):
+            page = self.client.get(url)
+            self.assertContains(page, 'Imported <time datetime="2026-12-27T20:00:00+00:00">Dec 27, 2026</time>')
+            self.assertNotContains(page, "Capture date unavailable")
+
+        photo.device_metadata = {"captured_at": "2026-11-20T17:45:00+00:00"}
+        photo.save(update_fields=["device_metadata"])
+        self.assertContains(self.client.get(album_url), 'Captured <time datetime="2026-11-20T17:45:00+00:00">Nov 20, 2026</time>')
+
+        device = Device.objects.create(name="Fixture camera", token_digest="0" * 64)
+        Transfer.objects.create(album=photo.album, device=device, firmware_version="test",
+                                started_at=datetime(2026, 11, 19, 18, tzinfo=utc.utc))
+        for url in (album_url, albums_url):
+            self.assertContains(self.client.get(url), 'Captured <time datetime="2026-11-19T18:00:00+00:00">Nov 19, 2026</time>')
+
+        Transfer.objects.all().delete()
+        photo.device_metadata = {"captured_at": "2026-11-20T17:45:00"}
+        photo.save(update_fields=["device_metadata"])
+        self.assertContains(self.client.get(album_url), 'Imported <time datetime="2026-12-27T20:00:00+00:00">Dec 27, 2026</time>')
+
+    def test_published_album_sharing_uses_the_canonical_link_and_still_requires_sign_in(self):
+        self.import_fixture()
+        first = Photo.objects.get()
+        hidden = Photo.objects.create(id=uuid4(), album=first.album, event_id=first.event_id, offset_ms=50,
+                                      burst_index=1, width=40, height=30, byte_count=10, sha256="0" * 64, is_hidden=True)
+        users = get_user_model().objects
+        viewer = users.create_user("viewer")
+        owner = users.create_superuser("owner")
+        album_url = reverse("album", args=[self.session_id])
+        photo_url = f"{album_url}?photo={first.pk}"
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk, INVITE_BASE_URL="https://pixelcam.test"):
+            self.assertRedirects(self.client.get(album_url), f"/accounts/login/?next={album_url}")
+            self.client.force_login(owner)
+            self.assertNotContains(self.client.get(album_url), "Share album")
+            self.client.force_login(viewer)
+            self.assertEqual(self.client.get(photo_url).status_code, 404)
+            Album.objects.filter(pk=self.session_id).update(published=True)
+            page = self.client.get(album_url)
+            self.assertContains(page, "Share album")
+            self.assertContains(page, f'value="https://pixelcam.test{album_url}"')
+            self.assertNotContains(page, "Invite a viewer")
+            self.assertNotContains(page, "data-open-photo")
+            self.assertContains(self.client.get(photo_url), f'data-open-photo="photo-{first.pk}"')
+            self.assertNotContains(self.client.get(f"{album_url}?photo={hidden.pk}"), "data-open-photo")
 
     def test_interrupted_and_corrupt_sessions_are_rejected(self):
         self.manifest["status"] = "interrupted"

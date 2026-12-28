@@ -90,7 +90,9 @@ def album_photo_context(album, user, photos, *, favorites_only):
 @require_safe
 def albums(request):
     visible_covers = Prefetch("photos", queryset=Photo.objects.filter(is_hidden=False), to_attr="visible_photo_list")
-    albums = visible_albums(request.user).select_related("cover_photo").prefetch_related(visible_covers)
+    albums = visible_albums(request.user).select_related("cover_photo", "transfer").defer(
+        "transfer__completion",
+    ).prefetch_related(visible_covers)
     drafts = []
     if is_owner(request.user):
         drafts = albums.filter(published=False).annotate(
@@ -160,7 +162,8 @@ def album(request, album_id):
         raise PermissionDenied
     album_photos = Prefetch("photos", queryset=visible_photos(Photo.objects.all(), request.user))
     album = get_object_or_404(
-        visible_albums(request.user).select_related("telemetry").prefetch_related(album_photos),
+        visible_albums(request.user).select_related("telemetry", "transfer").defer("transfer__completion")
+        .prefetch_related(album_photos),
         pk=album_id,
     )
     title_form = None
@@ -185,12 +188,18 @@ def album(request, album_id):
             telemetry = chart_data(kind, readings, album.photos.all())
         except (OSError, ValueError, csv.Error):
             pass
+    photos_context = album_photo_context(album, request.user, album.photos.all(),
+                                         favorites_only=request.GET.get("photos") == "favorites")
+    requested_photo_id = request.GET.get("photo")
+    open_photo_id = next((photo.pk for photo in photos_context["photos"] if str(photo.pk) == requested_photo_id), None)
+    album_path = reverse("album", args=[album.pk])
+    share_url = settings.INVITE_BASE_URL + album_path if settings.INVITE_BASE_URL else request.build_absolute_uri(album_path)
     return render(request, "gallery/album.html", {
-        **album_photo_context(album, request.user, album.photos.all(),
-                              favorites_only=request.GET.get("photos") == "favorites"),
+        **photos_context,
         "title_form": title_form, "telemetry": telemetry, "has_telemetry": has_telemetry,
         "show_telemetry_chart": show_telemetry_chart, "can_download_telemetry": can_download_telemetry,
         "open_photo_review": open_photo_review and not album.published,
+        "open_photo_id": open_photo_id, "share_url": share_url if album.published else None,
     })
 
 
