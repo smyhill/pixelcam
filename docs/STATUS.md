@@ -349,3 +349,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Existing accounts retain their current access, and unused links remain redeemable as approval requests. Creating invites is still available to signed-in viewers. Requests send no notifications.
 - Passed 59 gallery and device API tests and five hosted settings tests. Verified that pending applicants cannot sign in or open published photos by URL, owner approval requires CSRF, and unrelated staff and superusers cannot review requests. An iPhone-sized browser exercised signup, approval, and sign-in with a synthetic viewer.
 - Deployed `9d3b3e7` to Render and verified migration `0013`. The live signup and owner route passed HTTPS checks. On the deployed release, an isolated synthetic applicant was blocked from a published JPEG until the bound owner approved the request. Confirmed secure sign-in and the JPEG after approval. Rolled back the fixtures and confirmed automatic SMS remained off.
+
+## Album ZIP downloads
+
+- Album pages offer ZIP downloads for visible originals and visible favorites. The files follow album access rules, and hidden frames and heart-rate files are excluded from both selections, including owner downloads. A missing original or changed selection returns an error before an archive is served.
+- Passed 63 gallery and device API tests and five hosted settings tests. Downloaded and decoded both published ZIPs and an owner draft ZIP in phone-sized WebKit using synthetic photos. Checked that draft permissions, photo visibility, and favorites changes control the download links and archive contents.

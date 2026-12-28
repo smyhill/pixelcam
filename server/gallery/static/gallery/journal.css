@@ -228,6 +228,9 @@ figcaption { color: var(--muted); }
 .photo-filter { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
 .photo-filter a { display: inline-block; padding: .55rem .8rem; border-radius: .35rem; }
 .photo-filter [aria-current="true"] { background: #e1e9dc; font-weight: 650; text-decoration: none; }
+.album-downloads { display: flex; flex-wrap: wrap; gap: .45rem .65rem; margin-bottom: 1rem; }
+.album-downloads a { display: inline-flex; align-items: center; min-height: 2.75rem; text-decoration: none; }
+.album-downloads a:hover { background: var(--wash); }
 #album-photos > .photo-grid + .photo-burst, #album-photos > .photo-burst + * { margin-top: 1.4rem; }
 .photo-burst > h2 { margin-bottom: .6rem; font-size: 1.35rem; }
 .photo-burst .photo-card img { aspect-ratio: 4 / 3; object-fit: cover; }

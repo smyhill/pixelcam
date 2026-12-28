@@ -1,4 +1,5 @@
 import csv
+from contextlib import ExitStack
 from datetime import timedelta
 import sqlite3
 
@@ -14,11 +15,13 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.text import slugify
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from device_api.models import Device, Transfer
 
+from .album_download import build_album_zip
 from .backup import GalleryExport
 from .capture_dates import journal_time, suggested_walk_title
 from .cover_suggestions import suggest_cover
@@ -82,6 +85,7 @@ def album_photo_context(album, user, photos, *, favorites_only):
         "album": album, "photos": favorites if favorites_only else photos,
         "photo_groups": album_photo_groups(photos, favorites_only=favorites_only),
         "visible_photo_count": len(photos) - hidden_count, "hidden_photo_count": hidden_count,
+        "has_visible_favorites": any(not photo.is_hidden for photo in favorites),
         "favorites_only": favorites_only, "show_photo_filter": bool(favorites) or favorites_only,
         "can_review_photos": user.is_staff, "can_change_visibility": is_owner(user) and not album.published,
     }
@@ -371,6 +375,42 @@ def run_pixel_post(request, album_id):
     except Album.DoesNotExist as error:
         raise Http404 from error
     return redirect("pixel_post", album_id=album_id)
+
+
+@never_cache
+@login_required
+@require_safe
+def album_download(request, album_id):
+    albums = visible_albums(request.user)
+    album = get_object_or_404(albums, pk=album_id)
+    selection = request.GET.get("photos", "all")
+    if selection not in ("all", "favorites"):
+        return HttpResponseBadRequest("Choose all visible photos or favorites.")
+
+    photos = album.photos.filter(album__in=albums, is_hidden=False)
+    if selection == "favorites":
+        photos = photos.filter(is_favorite=True)
+    selected = list(photos.only("id", "album_id"))
+    if not selected:
+        raise Http404("No visible photos in this selection.")
+
+    try:
+        archive = build_album_zip(selected)
+    except OSError:
+        return HttpResponse("The album ZIP is temporarily unavailable.", content_type="text/plain", status=503)
+    with ExitStack() as cleanup:
+        cleanup.callback(archive.close)
+        if list(photos.values_list("pk", flat=True)) != [photo.pk for photo in selected]:
+            if not albums.filter(pk=album_id).exists():
+                raise Http404
+            return HttpResponse("The photo selection changed. Try downloading the ZIP again.",
+                                content_type="text/plain", status=409)
+        title = slugify(album.title, allow_unicode=True) or "pixelcam-album"
+        suffix = "-favorites" if selection == "favorites" else ""
+        response = FileResponse(archive, content_type="application/zip", as_attachment=True,
+                                filename=f"{title}{suffix}.zip")
+        cleanup.pop_all()  # FileResponse closes the archive after streaming.
+    return response
 
 
 @never_cache

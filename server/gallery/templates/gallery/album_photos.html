@@ -4,6 +4,14 @@
       <a href="{% url 'album' album.pk %}?photos=favorites#album-photos"{% if favorites_only %} aria-current="true"{% endif %}>Favorites</a>
     </nav>
   {% endif %}
+  {% if visible_photo_count %}
+    <div class="album-downloads" role="group" aria-label="Download album photos">
+      <a class="secondary" href="{% url 'album_download' album.pk %}">Download visible photos (ZIP)</a>
+      {% if has_visible_favorites %}
+        <a class="secondary" href="{% url 'album_download' album.pk %}?photos=favorites">Download favorites (ZIP)</a>
+      {% endif %}
+    </div>
+  {% endif %}
   {% for group in photo_groups %}
     {% if group.burst %}
       <section class="photo-burst" aria-labelledby="burst-{{ group.burst }}" data-photo-burst="{{ group.burst }}">

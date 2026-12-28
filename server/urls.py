@@ -16,6 +16,7 @@ urlpatterns = [
     path("backups/download/", views.download_backup, name="download_backup"),
     path("pixel-post/history/", views.pixel_post_history, name="pixel_post_history"),
     path("albums/<uuid:album_id>/", views.album, name="album"),
+    path("albums/<uuid:album_id>/download.zip", views.album_download, name="album_download"),
     path("albums/<uuid:album_id>/publication/", views.album_publication, name="album_publication"),
     path("albums/<uuid:album_id>/photos/<uuid:photo_id>/review/", views.photo_review, name="photo_review"),
     path("albums/<uuid:album_id>/pixel-post/", views.pixel_post, name="pixel_post"),
