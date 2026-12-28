@@ -196,3 +196,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Textbelt explicitly rejected the alert and a controlled retry of the same job. The provider diagnostic pointed to URL policy or account restrictions. No provider message ID was issued and delivery was not verified. Left the synthetic album as a private draft and disabled its temporary device credential.
 - Simon clarified that the URL approval request was still pending. Returned Render to dry-run mode while awaiting confirmation. The configured key matches the purchased credit balance, and the synthetic draft is available for the live test after approval.
 - At Simon's request, retried the same owner alert once while automatic SMS remained paused. Textbelt explicitly reported a URL restriction. The draft stays private and ready for a test after approval.
+
+## Preparing the first real H10 bench check
+
+- Simon reported the Polar order was confirmed. Added the `v` serial command for a 20-second card-only live H10 check, with photo capture and auto-sync disabled for that session. The Mac runner sets the printed sensor ID, verifies subscription and usable samples, and reads the CSV back over USB into ignored `data/heart-rate/`. The Bluetooth subscription now waits for a descriptor response so NimBLE can pair when the H10 requires encryption.
+- Built the Freenove ESP32-S3 firmware with the existing hosted sync configuration. Passed the native detector, parser and button tests, four Python logger tests, and serial fixtures for valid samples and no signal. The Mac did not detect the board over USB, so this build has not been flashed. Physical pairing and on-card readback are pending the strap and board connection.

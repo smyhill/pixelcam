@@ -149,6 +149,14 @@ Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--
 
 When the sensor arrives, use its printed sensor ID with the Freenove serial monitor. The Mac's Bluetooth UUID is specific to the Mac. Send `p <sensor-id>` to save the ID on the board and `r` to start an H10 session. The Freenove looks for the matching Polar H10 name and subscribes to the standard Heart Rate Measurement characteristic. Only that configured target is retried on disconnect. Use `e` to end. The board stops the Polar receiver before it attempts automatic sync. Send `p -` while idle to clear the saved ID.
 
-For the first hardware check, watch for `POLAR subscribed` and a few `POLAR sample` lines during a 15-second seated test. The detector still needs its 30-second baseline warmup before it can trigger a burst. Use `s` for the simulated replay.
+For the first hardware check, wet the strap electrodes, snap on the sensor, and wear it while seated. Follow Polar's Flow pairing instructions for first use. Close Flow and disconnect any watch from the strap during the board test so the Freenove can connect directly. Keep Secure mode on.
+
+With the updated sketch flashed, the camera and microSD installed, and the Freenove on USB, run:
+
+```sh
+.venv/bin/python tools/check_polar_h10.py --port /dev/cu.YOUR_FREENOVE_PORT --sensor-id YOUR_POLAR_ID
+```
+
+This uses `v` for a 20-second card-only check, then reads the CSV back from the microSD over USB. It confirms a subscription and at least five usable live samples, with photos and auto-sync disabled for the check. The CSV stays in ignored `data/heart-rate/`. The normal `r` walk still uses the detector and automatic sync.
 
 [Polar H10 pairing instructions](https://support.polar.com/e_manuals/h10-heart-rate-sensor/polar-h10-user-manual-english/pairing.htm) · [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)

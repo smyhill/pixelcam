@@ -18,6 +18,7 @@ constexpr int kSdDataPin = 40;
 constexpr uint32_t kBurstIntervalMs = 500;
 constexpr uint32_t kTelemetryIntervalMs = 1000;
 constexpr uint32_t kHeartRateFreshMs = 3000;
+constexpr uint32_t kPolarBenchMs = 20000;
 constexpr uint32_t kPowerBankIdleMs = 10 * 1000UL;
 constexpr int kStatusLedPin = 48;
 constexpr int kWalkButtonPin = 0;
@@ -36,6 +37,7 @@ bool cardReady = false;
 bool cardMounted = false;
 bool sessionStorageReady = false;
 bool polarSession = false;
+bool polarBench = false;
 unsigned long photoNumber = 0;
 OfflineSession session;
 HeartRateDetector heartRate;
@@ -225,6 +227,10 @@ bool captureFrame(const CaptureEvent *event, unsigned int burstIndex) {
 }
 
 void capture(unsigned int count, const HeartRateTrigger *trigger = nullptr, bool simulated = false) {
+  if (polarBench) {
+    Serial.println("ERROR the Polar bench check records telemetry only");
+    return;
+  }
   if (!cameraReady || !cardReady) {
     Serial.println("ERROR capture unavailable; check board/card and reset");
     return;
@@ -310,7 +316,7 @@ void simulateHeartRate(const String &input) {
   }
 }
 
-bool startSession(bool usePolar, bool autoSync) {
+bool startSession(bool usePolar, bool autoSync, bool bench = false) {
   if (usePolar && !polarTargetConfigured()) {
     Serial.println("ERROR configure the Polar H10 sensor ID with p before starting a live session");
     return false;
@@ -335,6 +341,7 @@ bool startSession(bool usePolar, bool autoSync) {
     Serial.println("ERROR could not start the Polar H10 receiver");
     return false;
   }
+  polarBench = bench;
   return true;
 }
 
@@ -351,6 +358,7 @@ void endSession() {
     polarSession = false;
     stopPolarReceiver();
   }
+  polarBench = false;
   if (autoSync && !session.faulted()) {
     notifyAutomaticSync();
   }
@@ -530,7 +538,8 @@ void handlePolarNotice(const PolarNotice &notice) {
       const char *contact = contactLabel(reading.contact);
       Serial.printf("POLAR sample bpm=%u contact=%s at_ms=%" PRIu32 "\n",
                     reading.bpm, contact, notice.atMs);
-      const HeartRateDecision decision = heartRate.sample(notice.atMs, reading.bpm, usable);
+      const HeartRateDecision decision = polarBench ? HeartRateDecision{} :
+          heartRate.sample(notice.atMs, reading.bpm, usable);
       HeartRateTelemetry row{"sample"};
       row.bpm = reading.bpm;
       row.contact = contact;
@@ -611,7 +620,7 @@ void printStatus() {
   session.printStatus();
   Serial.printf("POLAR configured=%s receiver=%s\n", polarTargetConfigured() ? "yes" : "no",
                 polarReceiverBusy() ? "running" : "idle");
-  Serial.println("Commands: s local bench, a auto-sync bench, r Polar walk, z arm button simulation, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y manual sync, u unmount, ? status");
+  Serial.println("Commands: s local bench, a auto-sync bench, r Polar walk, v 20-second Polar bench, z arm button simulation, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y manual sync, u unmount, ? status");
 }
 }  // namespace
 
@@ -649,6 +658,11 @@ void loop() {
     handlePolarNotice(notice);
   }
   logPolarGap();
+  if (polarBench && polarSession && (session.faulted() || session.offsetMs() >= kPolarBenchMs)) {
+    polarSession = false;
+    stopPolarReceiver();
+    endSession();
+  }
   if (!Serial.available()) {
     if (cardReady && sessionStorageReady && !session.active() && !polarReceiverBusy()) {
       const char *synced = pollAutomaticSync();
@@ -690,6 +704,9 @@ void loop() {
       break;
     case 'r':
       startSession(true, true);
+      break;
+    case 'v':
+      startSession(true, false, true);
       break;
     case 'z':
       armButtonSimulation();

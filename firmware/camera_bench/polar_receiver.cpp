@@ -77,8 +77,9 @@ void subscribeToTarget(const NimBLEAddress &address) {
       measurement = service->getCharacteristic(NimBLEUUID(uint16_t{0x2A37}));
     }
   }
+  // Wait for the descriptor write response so NimBLE can pair when the H10 requires encryption.
   if (requested && measurement && measurement->canNotify() &&
-      measurement->subscribe(true, onMeasurement)) {
+      measurement->subscribe(true, onMeasurement, true)) {
     pushNotice(PolarNoticeType::connected);
     while (requested && client->isConnected()) {
       vTaskDelay(pdMS_TO_TICKS(100));
@@ -92,6 +93,7 @@ void subscribeToTarget(const NimBLEAddress &address) {
 
 void receivePolar(void *) {
   if (NimBLEDevice::init("")) {
+    NimBLEDevice::setSecurityAuth(true, false, true);
     NimBLEScan *scan = NimBLEDevice::getScan();
     TargetScan match(std::string("Polar H10 ") + targetId.c_str());
     scan->setActiveScan(true);

@@ -14,6 +14,21 @@ from time import monotonic
 from serial import Serial, SerialException
 
 
+def open_board(port_path):
+    port = Serial(port=None, baudrate=115200, timeout=0.25, write_timeout=2)
+    port.port = port_path
+    port.dtr = False
+    port.rts = False
+    port.open()
+    return port
+
+
+def write_private_csv(path, payload):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with open(path, "xb", opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
+        output.write(payload)
+
+
 def baseline_from_csv(path):
     with path.open(newline="", encoding="utf-8") as source:
         rows = list(csv.DictReader(source))
@@ -108,10 +123,7 @@ class Replay:
                     or rows[31]["usable"] != "0"
                     or sum(row["triggered"] == "1" for row in rows) != 1):
                 raise ValueError("Card telemetry differs from the simulated trace.")
-            telemetry_output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with open(telemetry_output, "xb",
-                      opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
-                output.write(payload)
+            write_private_csv(telemetry_output, payload)
             print(f"Verified {len(rows)} on-card telemetry rows: {telemetry_output}", flush=True)
         if auto_sync:
             self.expect(rf"AUTO SYNC complete {session_id}", timeout=100)
@@ -147,12 +159,7 @@ def main():
         parser.error("--drop-test requires --sync")
     try:
         readings = baseline_from_csv(args.csv)
-        port = Serial(port=None, baudrate=115200, timeout=0.25, write_timeout=2)
-        port.port = args.port
-        port.dtr = False
-        port.rts = False
-        port.open()
-        with port:
+        with open_board(args.port) as port:
             Replay(port).run(readings, args.sync, args.telemetry_output, args.drop_test, args.auto_sync)
     except (OSError, ValueError, KeyError, SerialException) as error:
         print(f"Replay failed: {error}", file=sys.stderr)
