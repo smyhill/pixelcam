@@ -15,6 +15,7 @@
 #include <mbedtls/sha256.h>
 #include <sys/time.h>
 
+#include <cinttypes>
 #include <memory>
 
 #include "offline_session.h"
@@ -23,6 +24,9 @@ namespace {
 constexpr size_t kMaxJpegBytes = 3 * 1024 * 1024;
 constexpr size_t kMaxTelemetryBytes = 512 * 1024;
 constexpr uint32_t kNetworkWaitMs = 12000;
+// lwIP can wait 15 seconds for a nonresponsive server after a startup delay of up to 5 seconds.
+constexpr uint32_t kClockWaitMs = 27000;
+constexpr uint32_t kHttpTimeoutMs = 8000;
 constexpr uint8_t kRequestAttempts = 4;
 constexpr uint32_t kInitialBackoffMs = 300;
 constexpr time_t kEarliestValidClock = kEarliestCaptureUnixMs / 1000;
@@ -42,12 +46,14 @@ struct AutomaticSync {
 };
 
 AutomaticSync automaticSync;
+bool clockSyncStarted = false;
 
 bool homeWiFiConnected() {
   return WiFi.getMode() == WIFI_STA && WiFi.isConnected() && WiFi.SSID() == kSyncSsid;
 }
 
 void joinHomeWiFi() {
+  clockSyncStarted = false;
   WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(false);
@@ -68,13 +74,17 @@ bool connectNetwork(bool acquireCaptureTime = false) {
       (!acquireCaptureTime || deviceCaptureClock().synchronized())) {
     return true;
   }
-  configTime(0, 0, "pool.ntp.org", "time.apple.com");
+  if (!clockSyncStarted) {
+    configTime(0, 0, "pool.ntp.org", "time.apple.com");
+    clockSyncStarted = true;
+  }
   const uint32_t started = millis();
-  while (millis() - started < kNetworkWaitMs) {
+  while (millis() - started < kClockWaitMs && WiFi.isConnected()) {
     if (sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED) {
       timeval utc{};
       if (gettimeofday(&utc, nullptr) == 0 && utc.tv_sec >= kEarliestValidClock &&
           deviceCaptureClock().anchor(captureUptimeMs(), static_cast<uint64_t>(utc.tv_sec) * 1000 + utc.tv_usec / 1000)) {
+        Serial.printf("SYNC clock ready after %" PRIu32 " ms\n", millis() - started);
         return true;
       }
     }
@@ -258,10 +268,10 @@ class SyncTransport {
       }
       WiFiClientSecure client;
       client.setCACert(kSyncCertificate);
-      client.setHandshakeTimeout(5);
+      client.setHandshakeTimeout(kHttpTimeoutMs / 1000);
       HTTPClient http;
-      http.setConnectTimeout(4500);
-      http.setTimeout(5000);
+      http.setConnectTimeout(kHttpTimeoutMs);
+      http.setTimeout(kHttpTimeoutMs);
       http.setReuse(false);
       if (!http.begin(client, String(kSyncOrigin) + path)) {
         return false;
