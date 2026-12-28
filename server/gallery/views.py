@@ -9,8 +9,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import AlbumTitleForm
-from .models import Album, Photo, SessionTelemetry
-from .outbox import PENDING, run_album_dry_runs, set_album_publication
+from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
+from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
 from .permissions import is_owner
 from .pixel_post import email_preview, message_context, preview_jpeg
 from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
@@ -125,7 +125,7 @@ def pixel_post(request, album_id, variant="page"):
     if is_owner(request.user):
         jobs = list(album.pixel_post_dry_runs.select_related("viewer").order_by("viewer__username", "channel"))
         context["outbox_jobs"] = jobs
-        context["outbox_pending"] = any(job.status in PENDING for job in jobs)
+        context["outbox_pending"] = any(job.status in (PixelPostDryRun.Status.QUEUED, *MANUAL_RETRY) for job in jobs)
     return render(request, "gallery/pixel_post.html", context)
 
 
@@ -135,9 +135,8 @@ def pixel_post(request, album_id, variant="page"):
 def run_pixel_post(request, album_id):
     if not is_owner(request.user):
         raise PermissionDenied
-    album_url = request.build_absolute_uri(reverse("album", args=[album_id]))
     try:
-        run_album_dry_runs(album_id, album_url)
+        run_album_dry_runs(album_id, request.build_absolute_uri("/"))
     except Album.DoesNotExist as error:
         raise Http404 from error
     return redirect("pixel_post", album_id=album_id)

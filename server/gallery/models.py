@@ -93,9 +93,11 @@ class PixelPostDryRun(models.Model):
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
+        RUNNING = "running", "Processing"
         COMPLETE = "complete", "Dry run complete"
         CANCELLED = "cancelled", "Cancelled"
         NEEDS_COVER = "needs_cover", "Needs a readable cover"
+        FAILED = "failed", "Dry run failed"
 
     album = models.ForeignKey(Album, on_delete=models.CASCADE, related_name="pixel_post_dry_runs")
     viewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -103,9 +105,17 @@ class PixelPostDryRun(models.Model):
     channel = models.CharField(max_length=5, choices=Channel.choices)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.QUEUED)
     queued_at = models.DateTimeField(default=timezone.now)
+    next_attempt_at = models.DateTimeField(default=timezone.now)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    claim_token = models.UUIDField(null=True)
+    lease_expires_at = models.DateTimeField(null=True)
     payload_bytes = models.PositiveIntegerField(null=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(
             fields=("album", "viewer", "channel"), name="unique_pixel_post_dry_run",
         )]
+        indexes = [
+            models.Index(fields=("status", "next_attempt_at"), name="pixel_post_due_idx"),
+            models.Index(fields=("status", "lease_expires_at"), name="pixel_post_lease_idx"),
+        ]

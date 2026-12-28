@@ -1,4 +1,6 @@
+from datetime import timedelta
 from hashlib import sha256
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -6,11 +8,16 @@ from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core import mail
+from django.core.management import call_command
 from django.test import Client, TestCase
 from django.urls import reverse
+from django.utils import timezone
 from PIL import Image
 
 from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun
+from .outbox import (
+    MAX_ATTEMPTS, RETRY_DELAYS, _claim_job, _finish_job, process_next_dry_run, update_delivery_preferences,
+)
 
 
 class PixelPostOutboxTests(TestCase):
@@ -138,3 +145,85 @@ class PixelPostOutboxTests(TestCase):
         self.album.refresh_from_db()
         self.assertFalse(self.album.published)
         self.assertFalse(PixelPostDryRun.objects.exists())
+
+    def test_worker_command_finishes_jobs_without_replaying_completed_jobs(self):
+        self.subscribe("viewer", email="viewer@example.invalid", phone="+12025550123")
+        self.client.post(self.publication, {"action": "publish"})
+        output = StringIO()
+        call_command("run_pixel_post_worker", once=True, stdout=output)
+        self.assertIn("Processed 2 dry-run queue entries", output.getvalue())
+        self.assertEqual(PixelPostDryRun.objects.filter(status="complete", attempts=1).count(), 2)
+        output = StringIO()
+        call_command("run_pixel_post_worker", once=True, stdout=output)
+        self.assertIn("Processed 0 dry-run queue entries", output.getvalue())
+        self.assertEqual(mail.outbox, [])
+
+    def test_worker_backs_off_and_retries_transient_failures(self):
+        self.subscribe("viewer", email="viewer@example.invalid")
+        self.client.post(self.publication, {"action": "publish"})
+        url = "http://127.0.0.1:8000"
+        now = timezone.now()
+        with patch("gallery.outbox.timezone.now", return_value=now), patch(
+            "gallery.outbox._render_job", side_effect=OSError("temporary read failure"),
+        ):
+            self.assertTrue(process_next_dry_run(url))
+            self.assertFalse(process_next_dry_run(url))
+        job = PixelPostDryRun.objects.get()
+        self.assertEqual(job.status, "queued")
+        self.assertEqual(job.attempts, 1)
+        self.assertEqual(job.next_attempt_at, now + timedelta(seconds=RETRY_DELAYS[0]))
+        with patch("gallery.outbox.timezone.now", return_value=job.next_attempt_at):
+            self.assertTrue(process_next_dry_run(url))
+        job.refresh_from_db()
+        self.assertEqual(job.status, "complete")
+        self.assertEqual(job.attempts, 2)
+
+    def test_worker_stops_automatic_retries_after_the_attempt_limit(self):
+        self.subscribe("viewer", email="viewer@example.invalid")
+        self.client.post(self.publication, {"action": "publish"})
+        url = "http://127.0.0.1:8000"
+        with patch("gallery.outbox._render_job", side_effect=OSError("persistent read failure")):
+            for _ in range(MAX_ATTEMPTS):
+                due_at = PixelPostDryRun.objects.get().next_attempt_at
+                with patch("gallery.outbox.timezone.now", return_value=due_at):
+                    self.assertTrue(process_next_dry_run(url))
+            self.assertFalse(process_next_dry_run(url))
+        job = PixelPostDryRun.objects.get()
+        self.assertEqual(job.status, "failed")
+        self.assertEqual(job.attempts, MAX_ATTEMPTS)
+        self.assertIsNone(job.claim_token)
+        self.assertRedirects(self.client.post(self.run), self.preview)
+        job.refresh_from_db()
+        self.assertEqual(job.status, "complete")
+        self.assertEqual(job.attempts, 1)
+
+    def test_worker_recovers_expired_claim_and_discards_stale_result(self):
+        self.subscribe("viewer", email="viewer@example.invalid")
+        self.client.post(self.publication, {"action": "publish"})
+        queued = PixelPostDryRun.objects.filter(status="queued")
+        stale = _claim_job(queued, queued.get().pk)
+        self.assertIsNotNone(stale.claim_token)
+        url = "http://127.0.0.1:8000"
+        self.assertFalse(process_next_dry_run(url))
+        with patch("gallery.outbox.timezone.now", return_value=stale.lease_expires_at):
+            self.assertTrue(process_next_dry_run(url))
+        _finish_job(stale, PixelPostDryRun.Status.FAILED, None, 0)
+        job = PixelPostDryRun.objects.get()
+        self.assertEqual(job.status, "complete")
+        self.assertEqual(job.attempts, 2)
+        self.assertGreater(job.payload_bytes, 0)
+        self.assertIsNone(job.lease_expires_at)
+
+    def test_opt_out_during_processing_cannot_be_overwritten(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid")
+        self.client.post(self.publication, {"action": "publish"})
+
+        def opt_out_while_rendering(job, base_url):
+            update_delivery_preferences(viewer, {"email": "", "phone": ""})
+            return PixelPostDryRun.Status.COMPLETE, 123
+
+        with patch("gallery.outbox._render_job", side_effect=opt_out_while_rendering):
+            self.assertTrue(process_next_dry_run("http://127.0.0.1:8000"))
+        job = PixelPostDryRun.objects.get()
+        self.assertEqual(job.status, "cancelled")
+        self.assertIsNone(job.payload_bytes)

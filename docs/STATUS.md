@@ -149,3 +149,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Album publication queues one durable dry run per active viewer and enabled channel. The album page and Django admin use the same transaction. Owner-only processing builds email and MMS payloads in memory and records their results in SQLite.
 - Verified that repeat publication creates no duplicate jobs, preference changes and unpublishing cancel pending jobs, and an unreadable cover leaves MMS pending for review. All 22 automated tests passed.
 - Completed three dry runs on a private copy of a local album using test viewer accounts. Applied the migration and restarted the local gallery. The test left the live publication states and queue intact. No real messages were sent. Photos and telemetry stayed off GitHub.
+
+## Automatic Pixel Post dry runs
+
+- The local worker polls SQLite every two seconds. Jobs use 30-second claims and up to three attempts, with two- and four-second backoffs for temporary read failures. Payloads are built outside the database transaction, and stale claims cannot record a second completion or overwrite cancellation.
+- On a private copy of the gallery, published an album, terminated the worker after its first claim, and started a replacement. The replacement retried an injected transient MMS failure and recovered the interrupted job once its claim expired. Both jobs completed once. All 27 automated tests passed.
+- Applied the worker migration, restarted the local gallery, and registered the worker with launchd for the current Mac login. Verified that launchd restarted the worker after it stopped. Its local configuration and logs are ignored by Git. No real messages were sent.

@@ -36,12 +36,16 @@
   {% if is_pixelcam_owner %}
     <section class="post-card post-outbox" aria-labelledby="outbox-title">
       <h2 id="outbox-title">Dry-run outbox</h2>
+      <p>Queued dry runs are processed automatically while the worker is running.</p>
       {% if outbox_jobs %}
         <table>
           <thead><tr><th scope="col">Viewer</th><th scope="col">Channel</th><th scope="col">Status</th></tr></thead>
           <tbody>
           {% for job in outbox_jobs %}
-            <tr><td>{{ job.viewer.username }}</td><td>{{ job.get_channel_display }}</td><td>{{ job.get_status_display }}</td></tr>
+            <tr>
+              <td>{{ job.viewer.username }}</td><td>{{ job.get_channel_display }}</td>
+              <td>{% if job.status == "queued" and job.attempts %}Waiting to retry{% else %}{{ job.get_status_display }}{% endif %}</td>
+            </tr>
           {% endfor %}
           </tbody>
         </table>

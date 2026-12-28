@@ -24,12 +24,19 @@ def message_context(album, album_url):
     }
 
 
-def preview_jpeg(photo):
+def preview_jpeg(photo, *, retry_io=False):
     if photo is None:
         return None
     try:
         with photo.file_path.open("rb") as source:
             raw = source.read(MAX_JPEG_BYTES + 1)
+    except FileNotFoundError:
+        return None
+    except OSError:
+        if retry_io:
+            raise
+        return None
+    try:
         if len(raw) > MAX_JPEG_BYTES:
             return None
         with Image.open(BytesIO(raw), formats=["JPEG"]) as original:
