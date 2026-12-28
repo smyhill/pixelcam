@@ -146,6 +146,9 @@ p { line-height: 1.55; }
 }
 .album-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1.1rem; }
 .album-grid-heading { margin-bottom: .8rem; }
+.capture-date-filter { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem .65rem; margin-bottom: 1rem; }
+.capture-date-filter label { margin: 0; }
+.capture-date-filter select { min-height: 2.65rem; padding: .4rem .65rem; border: 1px solid var(--edge); border-radius: .5rem; background: var(--surface); color: var(--ink); font: inherit; }
 .album-card, .photo-card, .login-card {
   margin: 0;
   overflow: hidden;

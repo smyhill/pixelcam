@@ -20,7 +20,8 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import csrf_exempt
 from PIL import Image
 
-from gallery.models import Album, Photo, SessionTelemetry
+from gallery.capture_dates import suggested_walk_title
+from gallery.models import Album, DEFAULT_ALBUM_TITLE, Photo, SessionTelemetry
 from gallery.outbox import queue_owner_review
 from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
 from gallery.telemetry import MAX_TELEMETRY_BYTES, MAX_TELEMETRY_ROWS, parse_telemetry
@@ -388,6 +389,11 @@ def complete_session(request, device, session_id):
             if any(photo.device_metadata["trigger_source"] == "synthetic_hr"
                    for photo in photos.values()):
                 transfer.album.title = "Simulated heart-rate test"
+            elif transfer.album.title == DEFAULT_ALBUM_TITLE:
+                captured = transfer.started_at or min(
+                    (stamp for photo in photos.values() if (stamp := photo.captured_at)), default=None,
+                )
+                transfer.album.title = suggested_walk_title(captured) or DEFAULT_ALBUM_TITLE
             transfer.album.save(update_fields=["duration_ms", "ready", "title"])
             if photos:
                 queue_owner_review(transfer.album)

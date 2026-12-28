@@ -33,6 +33,18 @@
     </section>
   {% endif %}
   {% if drafts and albums %}<h2 class="album-grid-heading">Published albums</h2>{% endif %}
+  {% if capture_months %}
+    <form class="capture-date-filter" method="get" aria-label="Filter albums by capture date">
+      <label for="capture-month">Capture month</label>
+      <select name="month" id="capture-month">
+        <option value="">All dates</option>
+        {% for value, label in capture_months %}
+          <option value="{{ value }}"{% if value == selected_month %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      <button class="secondary" type="submit">Filter</button>
+    </form>
+  {% endif %}
   <div class="album-grid">
   {% for album in albums %}
     {% with cover=album.display_cover photo_count=album.visible_photo_list|length %}

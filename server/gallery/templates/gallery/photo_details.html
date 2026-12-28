@@ -1,12 +1,13 @@
+{% load tz %}
 {% with details=photo.capture_details %}
   <template class="photo-details-source">
     <h2><a href="{% url 'album' photo.album_id %}">{{ photo.album.title }}</a></h2>
     <dl>
       {% if not photo.album.published %}<dt>Album status</dt><dd>Draft</dd>{% endif %}
       {% if details.captured_at %}
-        <dt>Captured</dt><dd><time datetime="{{ details.captured_at|date:'c' }}">{{ details.captured_at|date:"M j, Y, P T" }}</time></dd>
+        <dt>Captured</dt><dd><time datetime="{{ details.captured_at|date:'c' }}">{{ details.captured_at|timezone:journal_time_zone|date:"M j, Y, P T" }}</time></dd>
       {% else %}
-        <dt>Imported</dt><dd><time datetime="{{ photo.album.imported_at|date:'c' }}">{{ photo.album.imported_at|date:"M j, Y" }}</time></dd>
+        <dt>Imported</dt><dd><time datetime="{{ photo.album.imported_at|date:'c' }}">{{ photo.album.imported_at|timezone:journal_time_zone|date:"M j, Y" }}</time></dd>
       {% endif %}
       <dt>Session time</dt><dd>+{{ photo.offset_seconds|floatformat:1 }} s</dd>
       <dt>Image</dt><dd>{{ photo.width }} × {{ photo.height }} px · {{ photo.byte_count|filesizeformat }}</dd>

@@ -20,6 +20,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from device_api.models import Device, Transfer
 
 from .backup import GalleryExport
+from .capture_dates import journal_time, suggested_walk_title
 from .forms import AlbumTitleForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
@@ -99,7 +100,26 @@ def albums(request):
             hidden_photo_count=Count("photos", filter=Q(photos__is_hidden=True)),
         ).order_by("-imported_at", "id")
         albums = albums.filter(published=True)
-    return render(request, "gallery/albums.html", {"albums": albums, "drafts": drafts})
+    dated = [(album, album.capture_time) for album in albums]
+    dated.sort(key=lambda item: item[1] or item[0].imported_at, reverse=True)
+    by_month = {}
+    labels = {}
+    for album, stamp in dated:
+        month = "unknown"
+        if stamp:
+            local = journal_time(stamp)
+            month = local.strftime("%Y-%m")
+            labels[month] = local.strftime("%B %Y")
+        by_month.setdefault(month, []).append(album)
+    months = sorted(labels.items(), reverse=True)
+    if months and "unknown" in by_month:
+        months.append(("unknown", "Capture date unknown"))
+    requested = request.GET.get("month", "")
+    selected = requested if requested in dict(months) else ""
+    shown = by_month[selected] if selected else [album for album, _ in dated]
+    return render(request, "gallery/albums.html", {
+        "albums": shown, "drafts": drafts, "capture_months": months, "selected_month": selected,
+    })
 
 
 @never_cache
@@ -197,6 +217,7 @@ def album(request, album_id):
     return render(request, "gallery/album.html", {
         **photos_context,
         "title_form": title_form, "telemetry": telemetry, "has_telemetry": has_telemetry,
+        "suggested_title": suggested_walk_title(album.capture_time) if is_owner(request.user) and not album.published else None,
         "show_telemetry_chart": show_telemetry_chart, "can_download_telemetry": can_download_telemetry,
         "open_photo_review": open_photo_review and not album.published,
         "open_photo_id": open_photo_id, "share_url": share_url if album.published else None,

@@ -13,6 +13,7 @@ from django.db import IntegrityError, transaction
 from django.utils.dateparse import parse_datetime
 from PIL import Image
 
+from gallery.capture_dates import suggested_walk_title
 from gallery.models import Album, Photo
 from gallery.outbox import queue_owner_review
 from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
@@ -163,6 +164,9 @@ def import_session(directory, *, title=None):
         staging = Path(temporary)
         started = session_start(directory, manifest)
         photos = [stage_photo(source, staging, album, photo_id, started) for photo_id in photo_ids]
+        if title is None:
+            captured = started or min((stamp for photo in photos if (stamp := photo.captured_at)), default=None)
+            album.title = suggested_walk_title(captured) or album.title
         created = install_album(album, photos, staging)
     return album.pk, count, created
 

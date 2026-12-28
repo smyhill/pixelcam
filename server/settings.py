@@ -54,6 +54,7 @@ TEMPLATES = [{
             "django.contrib.auth.context_processors.auth",
             "django.contrib.messages.context_processors.messages",
             "gallery.permissions.owner_context",
+            "gallery.capture_dates.journal_context",
         ],
     },
 }]
@@ -75,6 +76,7 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 USE_TZ = True
 TIME_ZONE = "UTC"
+PIXELCAM_JOURNAL_TIME_ZONE = os.environ.get("PIXELCAM_JOURNAL_TIME_ZONE", "America/New_York")
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 STATIC_URL = "/static/"
 STATIC_ROOT = DATA_DIR / "static"

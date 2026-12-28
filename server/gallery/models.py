@@ -5,11 +5,12 @@ from django.utils.dateparse import parse_datetime
 
 
 PHOTO_TRIGGERS = {"manual": "Manual capture", "hr": "Heart-rate burst", "synthetic_hr": "Simulated heart-rate burst"}
+DEFAULT_ALBUM_TITLE = "Untitled session"
 
 
 class Album(models.Model):
     id = models.UUIDField(primary_key=True, editable=False)
-    title = models.CharField(max_length=120, default="Untitled session")
+    title = models.CharField(max_length=120, default=DEFAULT_ALBUM_TITLE)
     duration_ms = models.PositiveIntegerField()
     imported_at = models.DateTimeField(auto_now_add=True)
     published = models.BooleanField(default=False)

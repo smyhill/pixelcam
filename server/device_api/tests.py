@@ -139,6 +139,19 @@ class DeviceApiTests(TestCase):
         self.assertEqual(Transfer.objects.get().completion["ended_at"], manifest["ended_at"])
         self.assertEqual(Photo.objects.count(), 3)
 
+    def test_dated_device_walk_suggests_a_name_and_retry_preserves_renames(self):
+        self.registration["started_at"] = "2026-11-21T23:30:00Z"
+        self.assertEqual(self.register().status_code, 201)
+        self.assertEqual(self.upload().status_code, 201)
+        self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+        album = Album.objects.get(pk=self.session_id)
+        self.assertEqual(album.title, "Saturday evening walk")
+        album.title = "Walk past the park"
+        album.save(update_fields=["title"])
+        self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+        album.refresh_from_db()
+        self.assertEqual(album.title, "Walk past the park")
+
     def test_owner_sync_status_follows_upload_pause_resume_and_completion(self):
         owner = get_user_model().objects.create_superuser("owner")
         self.client.force_login(owner)

@@ -323,3 +323,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The firmware records a boot ID and monotonic walk start. It records UTC on the card when the device has already synchronized, or uses the first home Wi-Fi clock from the same boot to recover start, end, and photo times during sync. The inferred answer is saved on microSD before upload, so retries and later reboots use identical metadata.
 - Older sessions and walks that lost an unanchored clock retain the labeled import date. The card importer uses either the recorded timestamps or the saved clock resolution. Elapsed capture and heart-rate offsets are preserved.
 - The pinned ESP32-S3 build, the native clock test, and 54 gallery and device API tests passed. A simulated three-second walk with three timed frames retained its dates through registration, photo, and completion retries. Physical board verification is tracked separately.
+
+## Walk titles and capture-month browsing
+
+- Dated walks get an editable title based on the capture day and time, such as “Saturday evening walk.” Existing titles remain as saved, and dated drafts offer the owner the suggested title from Rename album. Simulated heart-rate runs keep their test label.
+- Albums can be filtered by capture month, including an unknown-date option when dated and undated albums are present. The journal defaults to Eastern time for browsing, title suggestions, and capture labels. `PIXELCAM_JOURNAL_TIME_ZONE` can set another IANA time zone.
+- Passed 56 gallery and device API tests. Verified a walk around a UTC month boundary uses its local capture month, viewers cannot see drafts through the filter, and repeated sync preserves a manually edited title.

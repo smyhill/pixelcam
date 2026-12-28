@@ -59,6 +59,12 @@
           {{ title_form.title }}
           <button class="primary" type="submit">Save title</button>
         </form>
+        {% if suggested_title and suggested_title != album.title %}
+          <form method="post">
+            {% csrf_token %}
+            <button class="secondary" type="submit" name="title" value="{{ suggested_title }}">Use “{{ suggested_title }}”</button>
+          </form>
+        {% endif %}
       </details>
       <a href="{% url 'pixel_post' album.pk %}">Preview Pixel Post</a>
     </div>

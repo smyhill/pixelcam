@@ -77,6 +77,26 @@ class GalleryImportTests(TestCase):
         self.import_fixture()
         self.assertIn("Already imported", self.import_fixture())
         self.assertEqual(Photo.objects.get().captured_at, started + timedelta(milliseconds=10))
+        self.assertEqual(Album.objects.get().title, "Saturday evening walk")
+
+    def test_capture_month_filter_uses_journal_time_and_viewer_access(self):
+        self.import_fixture(title="Late November walk")
+        photo = Photo.objects.get()
+        Photo.objects.filter(pk=photo.pk).update(device_metadata={"captured_at": "2026-12-01T01:15:00Z"})
+        Album.objects.filter(pk=photo.album_id).update(published=True)
+        Album.objects.create(id=uuid4(), title="Undated walk", duration_ms=300, published=True)
+        Album.objects.create(id=uuid4(), title="Private walk draft", duration_ms=300)
+        self.client.force_login(get_user_model().objects.create_user("viewer"))
+        home = reverse("albums")
+        november = self.client.get(home, {"month": "2026-11"})
+        self.assertContains(november, "Late November walk")
+        self.assertContains(november, "Nov 30, 2026")
+        self.assertNotContains(november, "Undated walk")
+        undated = self.client.get(home, {"month": "unknown"})
+        self.assertContains(undated, "Undated walk")
+        self.assertContains(undated, "Imported")
+        self.assertNotContains(undated, "Late November walk")
+        self.assertNotContains(undated, "Private walk draft")
 
     def test_owner_can_rename_an_album_and_retry_keeps_the_title(self):
         self.import_fixture(title="Bench test")
