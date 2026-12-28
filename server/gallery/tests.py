@@ -364,6 +364,56 @@ class GalleryImportTests(TestCase):
             self.assertContains(owner_page, str(hidden.pk))
             self.assertNotContains(owner_page, str(unfinished.pk))
 
+    def test_photo_library_review_updates_only_the_selected_draft_photo(self):
+        self.import_fixture(title="First draft")
+        first = Photo.objects.get()
+        other_draft = Album.objects.create(id=uuid4(), title="Second draft", duration_ms=100)
+        published = Album.objects.create(id=uuid4(), title="Published walk", duration_ms=100, published=True)
+        others = [Photo.objects.create(id=uuid4(), album=album, event_id=uuid4(), offset_ms=75,
+                                       burst_index=0, width=40, height=30, byte_count=10, sha256="0" * 64)
+                  for album in (other_draft, published)]
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        staff = users.create_user("staff", is_staff=True)
+        viewer = users.create_user("viewer")
+        library = reverse("photo_library")
+        review = reverse("photo_review", args=[other_draft.pk, others[0].pk])
+        published_review = reverse("photo_review", args=[published.pk, others[1].pk])
+        headers = {"Accept": "application/json"}
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.client.force_login(viewer)
+            self.assertNotContains(self.client.get(library), "data-viewer-favorite")
+            self.assertEqual(self.client.post(review, {"view": "library", "action": "hide"}, headers=headers).status_code, 403)
+            self.client.force_login(staff)
+            self.assertNotContains(self.client.get(library), "data-viewer-favorite")
+            self.assertEqual(self.client.post(review, {"view": "library", "action": "favorite"}, headers=headers).status_code, 403)
+
+            owner_client = Client(enforce_csrf_checks=True)
+            owner_client.force_login(owner)
+            page = owner_client.get(library)
+            self.assertContains(page, "data-viewer-favorite")
+            self.assertContains(page, review)
+            self.assertNotContains(page, published_review)
+            favorite_data = {"view": "library", "action": "favorite"}
+            self.assertEqual(owner_client.post(review, favorite_data, headers=headers).status_code, 403)
+            headers["X-CSRFToken"] = owner_client.cookies["csrftoken"].value
+            self.assertEqual(owner_client.post(published_review, favorite_data, headers=headers).status_code, 400)
+            favorite = owner_client.post(review, favorite_data, headers=headers).json()
+            self.assertIn('data-favorite value="unfavorite"', favorite["tile"])
+            self.assertNotIn(str(first.pk), favorite["tile"])
+            self.assertNotIn(str(others[1].pk), favorite["tile"])
+            hidden = owner_client.post(review, {"view": "library", "action": "hide"}, headers=headers).json()
+            self.assertIn('data-visibility value="show"', hidden["tile"])
+            self.assertIn('library-visibility">Hidden', hidden["tile"])
+            self.assertContains(owner_client.get(reverse("album", args=[other_draft.pk])), "Hidden from viewers")
+            restored = owner_client.post(review, {"view": "library", "action": "show"}, headers=headers).json()
+            self.assertIn('data-visibility value="hide"', restored["tile"])
+            self.assertIn('data-favorite value="unfavorite"', restored["tile"])
+            first.refresh_from_db()
+            self.assertFalse(first.is_favorite)
+            self.assertFalse(first.is_hidden)
+
     def test_photo_library_pages_newest_album_first(self):
         older = Album.objects.create(id=uuid4(), title="Older walk", duration_ms=100, published=True)
         newer = Album.objects.create(id=uuid4(), title="Newer walk", duration_ms=100, published=True)

@@ -20,7 +20,7 @@
           <a href="{% url 'download' photo.pk %}">Download</a>
         </div>
         {% if can_review_photos %}
-          <form class="photo-review" method="post" action="{% url 'photo_review' album.pk photo.pk %}">
+          <form class="photo-review" data-photo-review method="post" action="{% url 'photo_review' album.pk photo.pk %}">
             {% csrf_token %}
             {% if favorites_only %}<input type="hidden" name="photos" value="favorites">{% endif %}
             <button class="secondary" type="submit" name="action"

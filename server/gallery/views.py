@@ -70,7 +70,7 @@ def albums(request):
 def photo_library(request):
     photos = accessible_photos(request.user).order_by("-album__imported_at", "-offset_ms", "-burst_index", "id")
     page = Paginator(photos, 72).get_page(request.GET.get("page"))
-    return render(request, "gallery/photo_library.html", {"photos": page})
+    return render(request, "gallery/photo_library.html", {"photos": page, "can_review_drafts": is_owner(request.user)})
 
 
 @never_cache
@@ -134,6 +134,14 @@ def photo_review(request, album_id, photo_id):
     album = get_object_or_404(visible_albums(request.user).select_for_update(), pk=album_id)
     photo = get_object_or_404(visible_photos(album.photos, request.user), pk=photo_id)
     action = request.POST.get("action")
+    from_library = request.POST.get("view") == "library"
+    if from_library:
+        if not is_owner(request.user):
+            raise PermissionDenied
+        if album.published:
+            return HttpResponseBadRequest("Return the album to draft to review it in Photos.")
+        if action not in {"favorite", "unfavorite", "hide", "show"}:
+            return HttpResponseBadRequest("Unknown Photos review action.")
     if action == "cover":
         if photo.is_hidden:
             return HttpResponseBadRequest("Show this photo before setting it as the cover.")
@@ -156,12 +164,18 @@ def photo_review(request, album_id, photo_id):
         return HttpResponseBadRequest("Unknown photo review action.")
     favorites_only = request.POST.get("photos") == "favorites"
     if request.headers.get("Accept") == "application/json":
+        if from_library:
+            tile = render_to_string("gallery/photo_library_tile.html", {"photo": photo, "can_review_drafts": True},
+                                    request=request)
+            return JsonResponse({"tile": tile})
         context = album_photo_context(album, request.user, visible_photos(album.photos.all(), request.user),
                                       favorites_only=favorites_only)
         return JsonResponse({
             "photos": render_to_string("gallery/album_photos.html", context, request=request),
             "count": render_to_string("gallery/album_photo_count.html", context, request=request),
         })
+    if from_library:
+        return redirect("photo_library")
     album_url = reverse("album", args=[album.pk])
     if favorites_only:
         album_url += "?photos=favorites"

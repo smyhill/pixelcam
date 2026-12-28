@@ -1,0 +1,21 @@
+<div class="library-tile{% if photo.is_hidden %} library-tile-hidden{% endif %}">
+  <a class="photo-open" href="{% url 'photo' photo.pk %}" data-download="{% url 'download' photo.pk %}"
+     data-offset="+{{ photo.offset_seconds|floatformat:1 }} s"{% if photo.is_hidden %} data-hidden{% endif %}>
+    <img src="{% url 'photo_thumbnail' photo.pk %}" alt="{{ photo.album.title }} at {{ photo.offset_seconds|floatformat:1 }} seconds"
+         width="384" height="384" loading="lazy" decoding="async">
+    {% if photo.is_hidden %}<span class="library-visibility">Hidden</span>{% endif %}
+  </a>
+  {% include 'gallery/photo_details.html' %}
+  {% if can_review_drafts and not photo.album.published %}
+    <form data-photo-review method="post" action="{% url 'photo_review' photo.album_id photo.pk %}" hidden>
+      {% csrf_token %}
+      <input type="hidden" name="view" value="library">
+      <input type="hidden" data-favorite value="{% if photo.is_favorite %}unfavorite{% else %}favorite{% endif %}">
+      {% if photo.is_hidden %}
+        <input type="hidden" data-visibility value="show">
+      {% else %}
+        <input type="hidden" data-visibility value="hide">
+      {% endif %}
+    </form>
+  {% endif %}
+</div>

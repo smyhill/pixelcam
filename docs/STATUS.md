@@ -231,3 +231,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The swipe viewer has a toggleable Info overlay with the album, capture date when known, session time, image dimensions and size, and available trigger and heart-rate values. Simulated readings are labeled. Older photos with no capture timestamp show the import date.
 - Passed 39 gallery/device tests and five hosted tests. Verified the grid, overlay toggle, and cross-album swipe with a viewer at a phone-sized viewport. Verified owner-only access to drafts and hidden photos and that album review still works with Info open.
 - Deployed `153faa5` to Render. Verified the homepage tab, cross-album thumbnails, metadata, and viewer versus owner access on `pixelcam.myhill.net`. Removed the synthetic albums, photos, temporary viewer, and test sessions afterward.
+
+## Draft review in Photos
+
+- The owner can favorite, hide, and restore draft photos from the cross-album viewer. Review keeps the current photo and Info panel open. Hidden photos stay in the owner's grid with a Hidden badge. Published photos open without review controls in Photos.
+- Passed 40 gallery and device API tests and five hosted settings tests. Verified favorite, hide, restore, and cross-album swipes at a phone-sized viewport using an isolated synthetic gallery.

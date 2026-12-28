@@ -19,7 +19,7 @@ if (typeof photoViewer?.showModal === "function") {
   const errorMessage = photoViewer.querySelector(".photo-viewer-error");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const photoLinks = () => Array.from(gallery.querySelectorAll(".photo-open"));
-  const reviewForm = (link) => link.closest(".photo-card").querySelector(".photo-review");
+  const reviewForm = (link) => link.parentElement.querySelector("[data-photo-review]");
   let links = photoLinks();
   let index = 0;
   let openerUrl;
@@ -61,7 +61,7 @@ if (typeof photoViewer?.showModal === "function") {
         favorite.setAttribute("aria-pressed", String(starred));
         favorite.querySelector("[data-star]").textContent = starred ? "★" : "☆";
         visibility.value = hideButton.value;
-        visibility.textContent = hideButton.textContent.trim();
+        visibility.textContent = hideButton.value === "show" ? "Restore photo" : "Hide photo";
       }
     }
     updateControls();
@@ -107,7 +107,9 @@ if (typeof photoViewer?.showModal === "function") {
 
   async function reviewPhoto(button) {
     if (animation || gesture || saving) return;
-    const form = reviewForm(links[index]);
+    const reviewed = links[index];
+    const form = reviewForm(reviewed);
+    if (!form) return;
     const body = new FormData(form);
     body.set("action", button.value);
     saving = true;
@@ -120,8 +122,14 @@ if (typeof photoViewer?.showModal === "function") {
       if (!response.ok) throw new Error("Review could not be saved");
       const result = await response.json();
       const currentUrl = links[index].href;
-      gallery.innerHTML = result.photos;
-      photoCount.innerHTML = result.count;
+      if (result.tile) {
+        const replacement = document.createElement("template");
+        replacement.innerHTML = result.tile;
+        reviewed.parentElement.replaceWith(replacement.content.firstElementChild);
+      } else {
+        gallery.innerHTML = result.photos;
+        photoCount.innerHTML = result.count;
+      }
       links = photoLinks();
       const current = links.findIndex((link) => link.href === currentUrl);
       index = current >= 0 ? current : Math.max(0, Math.min(index, links.length - 1));
