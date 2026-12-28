@@ -71,7 +71,7 @@ def join_gallery(request):
                     else:
                         invite_error = True
             if user is not None:
-                login(request, user)
+                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
                 return redirect("albums")
     return render(request, "gallery/join.html", {
         "account_form": account, "delivery_form": delivery,

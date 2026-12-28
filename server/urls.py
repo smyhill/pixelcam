@@ -7,6 +7,7 @@ from gallery import accounts, views
 admin.site.site_header = "PixelCam administration"
 
 urlpatterns = [
+    path("healthz", views.health, name="health"),
     path("api/v1/", include("device_api.urls")),
     path("", views.albums, name="albums"),
     path("albums/<uuid:album_id>/", views.album, name="album"),

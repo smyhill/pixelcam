@@ -16,6 +16,12 @@ from .pixel_post import email_preview, message_context, preview_jpeg
 from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
 
 
+@never_cache
+@require_safe
+def health(request):
+    return HttpResponse("ok\n", content_type="text/plain")
+
+
 def visible_albums(user):
     albums = Album.objects.filter(ready=True)
     return albums if user.is_staff else albums.filter(published=True)
