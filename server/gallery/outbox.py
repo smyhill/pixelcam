@@ -108,7 +108,8 @@ def _eligible(job):
     if job.channel == PixelPostDryRun.Channel.VIEWER_SMS:
         return bool(preference.phone and preference.phone_consented_at and (
             not job.live_sms or (settings.PIXELCAM_TEXTBELT_KEY and preference.phone_verified_at)))
-    return job.channel == PixelPostDryRun.Channel.EMAIL and bool(preference.email)
+    return (job.channel == PixelPostDryRun.Channel.EMAIL and bool(preference.email)
+            and (job.photo is None or not job.photo.is_hidden))
 
 
 def _save_result(job, status, payload_bytes=None, retry_after=0, provider_id=""):
@@ -160,7 +161,7 @@ def _claim_job(due, job_id):
 @transaction.atomic
 def _finish_job(claimed, status, payload_bytes, retry_after, *, provider_id=""):
     job = PixelPostDryRun.objects.select_for_update().select_related(
-        "album", "viewer__deliverypreferences",
+        "album", "viewer__deliverypreferences", "photo",
     ).filter(pk=claimed.pk, status=Status.RUNNING, claim_token=claimed.claim_token).first()
     if job is None:
         return

@@ -47,7 +47,7 @@ pixelcam_owner_id="$(./tools/gallery shell --verbosity 0 -c 'from django.contrib
 
 Replace `YOUR_USERNAME` with the superuser you created. That account alone can use Django admin, publish albums, return them to draft, and issue viewer invites. For a hosted deployment, set `PIXELCAM_OWNER_USER_ID` to that account’s ID in the hosted database.
 
-Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose the cover shown in the album list. **Publish album** gives signed-in viewers access to the album, photos, and available telemetry. **Return to draft** withdraws that access. Reimporting keeps the existing album and its edits.
+Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose its cover. The owner can **Hide photo** or **Restore photo** while reviewing a draft. Hiding the cover lets the gallery use the first visible photo instead. **Publish album** gives signed-in viewers access to the album, visible photos, and available telemetry. **Return to draft** withdraws that access and lets the owner change photo visibility again. Reimporting keeps the existing album and its edits.
 
 Run the gallery tests with `./tools/gallery test gallery`.
 

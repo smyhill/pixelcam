@@ -29,9 +29,11 @@ class Album(models.Model):
 
     @property
     def display_cover(self):
-        if self.cover_photo and self.cover_photo.album_id == self.pk:
+        if self.cover_photo and self.cover_photo.album_id == self.pk and not self.cover_photo.is_hidden:
             return self.cover_photo
-        return self.photos.all().first()
+        if hasattr(self, "visible_photo_list"):
+            return next(iter(self.visible_photo_list), None)
+        return self.photos.filter(is_hidden=False).first()
 
 
 class Photo(models.Model):
@@ -46,6 +48,7 @@ class Photo(models.Model):
     sha256 = models.CharField(max_length=64)
     device_metadata = models.JSONField(null=True)
     is_favorite = models.BooleanField(default=False)
+    is_hidden = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["offset_ms", "burst_index", "id"]

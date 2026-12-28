@@ -4,14 +4,14 @@
   <h1>Albums</h1>
   <div class="album-grid">
   {% for album in albums %}
-    {% with cover=album.display_cover %}
+    {% with cover=album.display_cover photo_count=album.visible_photo_list|length %}
       <a class="album-card" href="{% url 'album' album.pk %}">
         {% if cover %}
           <img src="{% url 'photo' cover.pk %}" alt="" width="{{ cover.width }}" height="{{ cover.height }}">
         {% endif %}
         <div class="card-body">
           <h2>{{ album.title }}</h2>
-          <p>{{ album.photos.count }} photo{{ album.photos.count|pluralize }} · Imported {{ album.imported_at|date:"M j, Y" }}</p>
+          <p>{{ photo_count }} photo{{ photo_count|pluralize }} · Imported {{ album.imported_at|date:"M j, Y" }}</p>
           {% if not album.published %}<span class="draft">Draft</span>{% endif %}
         </div>
       </a>

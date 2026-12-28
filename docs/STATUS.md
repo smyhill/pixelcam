@@ -205,4 +205,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 ## Album favorites filter
 
 - Added All photos and Favorites views on the album page. Owners can set a cover or remove a favorite from the filtered view. Signed-in viewers can use the filter on published albums. The existing draft and photo review permissions apply.
-- Passed 35 gallery and device API tests and five hosted settings tests. This slice is ready for a hosted deployment.
+- Passed 35 gallery and device API tests and five hosted settings tests. Deployed `890dce5` to Render and verified both filters and the displayed favorite over HTTPS. Removed the private synthetic test draft and its media after verification.
+
+## Hide individual photos before publishing
+
+- The owner can hide and restore an individual photo on a draft. A hidden photo is excluded from the shared album grid, favorites, cover, original and download routes. Hiding a selected cover clears that selection and uses a visible image for the gallery and Pixel Post. Owners can return a published album to draft to edit visibility.
+- Passed 36 gallery and device API tests, including publishing a draft with a hidden favorite, trying its direct URLs as a viewer, and restoring it for a later publication. No photos or telemetry were committed.

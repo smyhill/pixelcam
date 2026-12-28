@@ -3,6 +3,8 @@ import csv
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.db.models import Prefetch
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -28,13 +30,18 @@ def visible_albums(user):
     return albums if user.is_staff else albums.filter(published=True)
 
 
+def visible_photos(photos, user):
+    return photos if is_owner(user) else photos.filter(is_hidden=False)
+
+
 @never_cache
 @login_required
 @require_safe
 def albums(request):
+    published_photos = Prefetch("photos", queryset=Photo.objects.filter(is_hidden=False), to_attr="visible_photo_list")
     return render(
         request, "gallery/albums.html",
-        {"albums": visible_albums(request.user).select_related("cover_photo").prefetch_related("photos")},
+        {"albums": visible_albums(request.user).select_related("cover_photo").prefetch_related(published_photos)},
     )
 
 
@@ -42,8 +49,9 @@ def albums(request):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def album(request, album_id):
+    album_photos = Prefetch("photos", queryset=visible_photos(Photo.objects.all(), request.user))
     album = get_object_or_404(
-        visible_albums(request.user).select_related("telemetry").prefetch_related("photos"),
+        visible_albums(request.user).select_related("telemetry").prefetch_related(album_photos),
         pk=album_id,
     )
     title_form = None
@@ -66,11 +74,13 @@ def album(request, album_id):
         except (OSError, ValueError, csv.Error):
             pass
     photos = list(album.photos.all())
+    hidden_count = sum(photo.is_hidden for photo in photos)
     favorites = [photo for photo in photos if photo.is_favorite]
     favorites_only = request.GET.get("photos") == "favorites"
     return render(request, "gallery/album.html", {
         "album": album, "title_form": title_form, "telemetry": telemetry,
         "has_telemetry": has_telemetry, "photos": favorites if favorites_only else photos,
+        "visible_photo_count": len(photos) - hidden_count, "hidden_photo_count": hidden_count,
         "favorites_only": favorites_only, "show_photo_filter": bool(favorites) or favorites_only,
     })
 
@@ -94,18 +104,31 @@ def album_publication(request, album_id):
 @never_cache
 @login_required
 @require_POST
+@transaction.atomic
 def photo_review(request, album_id, photo_id):
     if not request.user.is_staff:
         raise PermissionDenied
-    album = get_object_or_404(visible_albums(request.user), pk=album_id)
-    photo = get_object_or_404(album.photos, pk=photo_id)
+    album = get_object_or_404(visible_albums(request.user).select_for_update(), pk=album_id)
+    photo = get_object_or_404(visible_photos(album.photos, request.user), pk=photo_id)
     action = request.POST.get("action")
     if action == "cover":
+        if photo.is_hidden:
+            return HttpResponseBadRequest("Show this photo before setting it as the cover.")
         album.cover_photo = photo
         album.save(update_fields=["cover_photo"])
     elif action in {"favorite", "unfavorite"}:
         photo.is_favorite = action == "favorite"
         photo.save(update_fields=["is_favorite"])
+    elif action in {"hide", "show"}:
+        if not is_owner(request.user):
+            raise PermissionDenied
+        if album.published:
+            return HttpResponseBadRequest("Return the album to draft to change which photos are shared.")
+        photo.is_hidden = action == "hide"
+        photo.save(update_fields=["is_hidden"])
+        if photo.is_hidden and album.cover_photo_id == photo.pk:
+            album.cover_photo = None
+            album.save(update_fields=["cover_photo"])
     else:
         return HttpResponseBadRequest("Unknown photo review action.")
     album_url = reverse("album", args=[album.pk])
@@ -169,10 +192,10 @@ def run_pixel_post(request, album_id):
 @login_required
 @require_safe
 def photo_file(request, photo_id, download=False):
+    photos = Photo.objects.select_related("album").filter(album__in=visible_albums(request.user))
     photo = get_object_or_404(
-        Photo.objects.select_related("album"),
+        visible_photos(photos, request.user),
         pk=photo_id,
-        album__in=visible_albums(request.user),
     )
     try:
         image = photo.file_path.open("rb")

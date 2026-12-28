@@ -15,7 +15,7 @@ from django.test import Client, TestCase
 from django.urls import reverse
 from PIL import Image
 
-from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
+from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun, SessionTelemetry
 
 
 class GalleryImportTests(TestCase):
@@ -209,6 +209,68 @@ class GalleryImportTests(TestCase):
         self.assertRedirects(self.client.post(review, {"action": "unfavorite", "photos": "favorites"}),
                              f"{favorites_url}#album-photos")
         self.assertContains(self.client.get(favorites_url), "This album has no favorites yet.")
+
+    def test_hidden_photo_stays_private_across_gallery_assets_and_publication(self):
+        self.import_fixture()
+        hidden = Photo.objects.get()
+        hidden.is_favorite = True
+        hidden.save(update_fields=["is_favorite"])
+        visible = Photo.objects.create(
+            id=uuid4(), album=hidden.album, event_id=hidden.event_id, offset_ms=100, burst_index=1,
+            width=40, height=30, byte_count=hidden.byte_count, sha256=hidden.sha256,
+        )
+        Image.new("RGB", (40, 30), "red").save(visible.file_path, "JPEG")
+        Album.objects.filter(pk=self.session_id).update(cover_photo=hidden)
+
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        viewer = users.create_user("family")
+        DeliveryPreferences.objects.create(user=viewer, email="family@example.invalid")
+        staff = Client()
+        staff.force_login(users.create_superuser("other-admin"))
+        member = Client()
+        member.force_login(viewer)
+        self.client.force_login(owner)
+
+        album_url = reverse("album", args=[self.session_id])
+        publish = reverse("album_publication", args=[self.session_id])
+        review = reverse("photo_review", args=[self.session_id, hidden.pk])
+        original = reverse("photo", args=[hidden.pk])
+        download = reverse("download", args=[hidden.pk])
+        target = f"{album_url}#photo-{hidden.pk}"
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.assertEqual(member.post(review, {"action": "hide"}).status_code, 403)
+            self.assertEqual(staff.post(review, {"action": "hide"}).status_code, 403)
+            self.assertRedirects(self.client.post(review, {"action": "hide"}), target)
+            self.assertRedirects(self.client.post(review, {"action": "hide"}), target)
+            self.assertIsNone(Album.objects.get(pk=self.session_id).cover_photo_id)
+            self.assertEqual(self.client.post(review, {"action": "cover"}).status_code, 400)
+            self.assertContains(self.client.get(album_url), "Hidden from viewers")
+            self.assertContains(self.client.get(album_url), "Restore photo")
+            with closing(self.client.get(download)) as response:
+                self.assertEqual(b"".join(response.streaming_content), self.image.read_bytes())
+            self.assertEqual(staff.get(original).status_code, 404)
+            self.assertRedirects(self.client.post(publish, {"action": "publish"}), album_url)
+
+            self.assertNotContains(member.get(album_url), str(hidden.pk))
+            self.assertNotContains(member.get(f"{album_url}?photos=favorites"), str(hidden.pk))
+            self.assertNotContains(member.get(reverse("albums")), str(hidden.pk))
+            self.assertContains(member.get(album_url), "1 photo ·")
+            self.assertEqual(member.get(original).status_code, 404)
+            self.assertEqual(member.get(download).status_code, 404)
+            self.assertEqual(PixelPostDryRun.objects.get(channel="email").photo_id, visible.pk)
+            cover = reverse("pixel_post_cover", args=[self.session_id])
+            with Image.open(BytesIO(self.client.get(cover).content)) as cover_image:
+                self.assertGreater(cover_image.getpixel((0, 0))[0], 200)
+
+            self.assertEqual(self.client.post(review, {"action": "show"}).status_code, 400)
+            self.assertRedirects(self.client.post(publish, {"action": "unpublish"}), album_url)
+            self.assertRedirects(self.client.post(review, {"action": "show"}), target)
+            hidden.refresh_from_db()
+            self.assertFalse(hidden.is_hidden)
+            self.assertTrue(hidden.is_favorite)
+            self.assertRedirects(self.client.post(publish, {"action": "publish"}), album_url)
+            self.assertContains(member.get(f"{album_url}?photos=favorites"), str(hidden.pk))
 
     def test_publish_and_return_to_draft_control_viewer_access(self):
         self.import_fixture()
