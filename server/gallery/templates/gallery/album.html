@@ -73,8 +73,9 @@
   <div class="photo-grid">
   {% for photo in photos %}
     <figure class="photo-card{% if photo.is_hidden %} photo-card-hidden{% endif %}" id="photo-{{ photo.pk }}">
-      <a href="{% url 'photo' photo.pk %}">
-        <img src="{% url 'photo' photo.pk %}" alt="View original photo at {{ photo.offset_seconds|floatformat:1 }} seconds"
+      <a class="photo-open" href="{% url 'photo' photo.pk %}" data-download="{% url 'download' photo.pk %}"
+         data-offset="+{{ photo.offset_seconds|floatformat:1 }} s"{% if photo.is_hidden %} data-hidden{% endif %}>
+        <img src="{% url 'photo' photo.pk %}" alt="Photo at {{ photo.offset_seconds|floatformat:1 }} seconds"
              width="{{ photo.width }}" height="{{ photo.height }}" loading="lazy">
       </a>
       <figcaption>
@@ -122,4 +123,21 @@
   {% endfor %}
   </div>
   </div>
+  {% if photos %}
+    <dialog id="photo-viewer" class="photo-viewer" aria-label="Album photo viewer">
+      <div class="photo-viewer-header">
+        <p class="photo-viewer-position" role="status"></p>
+        <button class="photo-viewer-control" type="button" data-close autofocus>Close</button>
+      </div>
+      <div class="photo-viewer-stage">
+        <img alt="" draggable="false">
+      </div>
+      <div class="photo-viewer-controls" role="group" aria-label="Photo viewer controls">
+        <button class="photo-viewer-control" type="button" data-prev>Previous</button>
+        <button class="photo-viewer-control" type="button" data-next>Next</button>
+        <a class="photo-viewer-control" data-download-photo>Download</a>
+      </div>
+    </dialog>
+    <script src="{% static 'gallery/photo-viewer.js' %}" defer></script>
+  {% endif %}
 {% endblock %}

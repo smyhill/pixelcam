@@ -211,3 +211,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The owner can hide and restore an individual photo on a draft. A hidden photo is excluded from the shared album grid, favorites, cover, original and download routes. Hiding a selected cover clears that selection and uses a visible image for the gallery and Pixel Post. Owners can return a published album to draft to edit visibility.
 - Passed 36 gallery and device API tests, including publishing a draft with a hidden favorite, trying its direct URLs as a viewer, and restoring it for a later publication. No photos or telemetry were committed.
+
+## Swipe-through photo viewer
+
+- Album photos open in a full-screen viewer with swipe or drag navigation, visible controls, keyboard arrows, and the current original download. Navigation follows the active All photos or Favorites filter. Owners see hidden-photo labels when reviewing a draft.
+- Tested at a phone-sized viewport with an isolated gallery, including horizontal gestures, keyboard navigation, download selection, close and focus behavior, Favorites, and a viewer session after publishing a synthetic draft. Verified the viewer skipped the hidden frame and its original URL returned 404. This slice and photo hiding are ready for a hosted deployment.
