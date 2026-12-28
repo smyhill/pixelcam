@@ -179,6 +179,37 @@ class GalleryImportTests(TestCase):
         second.delete()
         self.assertContains(self.client.get(index_url), first_file)
 
+    def test_favorites_filter_preserves_album_access_and_review_navigation(self):
+        self.import_fixture()
+        favorite = Photo.objects.get()
+        favorite.is_favorite = True
+        favorite.save(update_fields=["is_favorite"])
+        other = Photo.objects.create(
+            id=uuid4(), album=favorite.album, event_id=favorite.event_id, offset_ms=100, burst_index=1,
+            width=40, height=30, byte_count=favorite.byte_count, sha256=favorite.sha256,
+        )
+        users = get_user_model().objects
+        viewer = Client()
+        viewer.force_login(users.create_user("family"))
+        album_url = reverse("album", args=[self.session_id])
+        favorites_url = f"{album_url}?photos=favorites"
+        review = reverse("photo_review", args=[self.session_id, favorite.pk])
+        self.assertEqual(viewer.get(favorites_url).status_code, 404)
+        Album.objects.filter(pk=self.session_id).update(published=True)
+        page = viewer.get(favorites_url)
+        self.assertContains(page, f'id="photo-{favorite.pk}"')
+        self.assertNotContains(page, f'id="photo-{other.pk}"')
+        self.assertContains(page, 'aria-current="true">Favorites')
+        self.assertContains(viewer.get(album_url), f'id="photo-{other.pk}"')
+        self.assertEqual(viewer.post(review, {"action": "unfavorite", "photos": "favorites"}).status_code, 403)
+
+        self.client.force_login(users.create_superuser("owner"))
+        self.assertRedirects(self.client.post(review, {"action": "cover", "photos": "favorites"}),
+                             f"{favorites_url}#photo-{favorite.pk}")
+        self.assertRedirects(self.client.post(review, {"action": "unfavorite", "photos": "favorites"}),
+                             f"{favorites_url}#album-photos")
+        self.assertContains(self.client.get(favorites_url), "This album has no favorites yet.")
+
     def test_publish_and_return_to_draft_control_viewer_access(self):
         self.import_fixture()
         photo = Photo.objects.get()

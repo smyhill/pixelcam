@@ -65,9 +65,13 @@ def album(request, album_id):
                 telemetry = chart_data(*parse_telemetry(source.read(MAX_TELEMETRY_BYTES + 1)))
         except (OSError, ValueError, csv.Error):
             pass
+    photos = list(album.photos.all())
+    favorites = [photo for photo in photos if photo.is_favorite]
+    favorites_only = request.GET.get("photos") == "favorites"
     return render(request, "gallery/album.html", {
         "album": album, "title_form": title_form, "telemetry": telemetry,
-        "has_telemetry": has_telemetry,
+        "has_telemetry": has_telemetry, "photos": favorites if favorites_only else photos,
+        "favorites_only": favorites_only, "show_photo_filter": bool(favorites) or favorites_only,
     })
 
 
@@ -105,6 +109,10 @@ def photo_review(request, album_id, photo_id):
     else:
         return HttpResponseBadRequest("Unknown photo review action.")
     album_url = reverse("album", args=[album.pk])
+    if request.POST.get("photos") == "favorites":
+        album_url += "?photos=favorites"
+        if action == "unfavorite":
+            return redirect(f"{album_url}#album-photos")
     return redirect(f"{album_url}#photo-{photo.pk}")
 
 

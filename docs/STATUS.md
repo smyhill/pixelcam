@@ -201,3 +201,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Simon reported the Polar order was confirmed. Added the `v` serial command for a 20-second card-only live H10 check, with photo capture and auto-sync disabled for that session. The Mac runner sets the printed sensor ID, verifies subscription and usable samples, and reads the CSV back over USB into ignored `data/heart-rate/`. The Bluetooth subscription now waits for a descriptor response so NimBLE can pair when the H10 requires encryption.
 - Built the Freenove ESP32-S3 firmware with the existing hosted sync configuration. Passed the native detector, parser and button tests, four Python logger tests, and serial fixtures for valid samples and no signal. The Mac did not detect the board over USB, so this build has not been flashed. Physical pairing and on-card readback are pending the strap and board connection.
+
+## Album favorites filter
+
+- Added All photos and Favorites views on the album page. Owners can set a cover or remove a favorite from the filtered view. Signed-in viewers can use the filter on published albums. The existing draft and photo review permissions apply.
+- Passed 35 gallery and device API tests and five hosted settings tests. This slice is ready for a hosted deployment.

@@ -89,6 +89,10 @@ figcaption { color: var(--muted); }
 .photo-caption { display: flex; justify-content: space-between; gap: .5rem; }
 .photo-review { margin-top: .65rem; }
 .photo-review-label { color: var(--accent); font-size: .9rem; }
+.photo-filter { display: flex; flex-wrap: wrap; gap: .35rem; margin-bottom: .75rem; }
+.photo-filter a { display: inline-block; padding: .55rem .8rem; border-radius: .35rem; }
+.photo-filter [aria-current="true"] { background: #e1e9dc; font-weight: 650; text-decoration: none; }
+#album-photos { scroll-margin: 1rem; }
 .photo-card:target { outline: 2px solid var(--accent); outline-offset: 3px; scroll-margin: 1rem; }
 .login-card { max-width: 26rem; margin: 1rem auto; padding: clamp(1rem, 5vw, 2rem); }
 label { display: block; font-weight: 650; margin-bottom: .3rem; }
