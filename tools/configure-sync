@@ -1,45 +1,91 @@
 #!/usr/bin/env python3
 """Keep Wi-Fi and device credentials local while preparing a Freenove build."""
 
+import argparse
 from getpass import getpass
 import json
 import os
 from pathlib import Path
+import re
+import ssl
 import sys
 from tempfile import NamedTemporaryFile
+from urllib.parse import urlsplit
 
-root = Path(__file__).resolve().parents[1]
-data = root / "data"
-if not sys.stdin.isatty():
-    raise SystemExit("Run this command in Terminal so the Wi-Fi password stays hidden.")
-origin = (data / "device-tls/origin").read_text(encoding="ascii").strip()
-certificate = (data / "device-tls/server.crt").read_text(encoding="ascii")
-token = (data / "freenove-device.token").read_text(encoding="ascii").strip()
-ssid = input("Wi-Fi network name (SSID): ")
-password = getpass("Wi-Fi password (hidden): ")
-if not ssid or not password:
-    raise SystemExit("Enter the SSID and password for a 2.4 GHz compatible network.")
-settings = {
-    "kSyncSsid": ssid,
-    "kSyncPassword": password,
-    "kSyncOrigin": origin,
-    "kSyncToken": token,
-}
-header = "#pragma once\n\n"
-header += "".join(
-    f"constexpr char {name}[] = {json.dumps(value, ensure_ascii=False)};\n"
-    for name, value in settings.items()
-)
-header += f'constexpr char kSyncCertificate[] = R"pem({certificate})pem";\n'
-target = root / "firmware/camera_bench/sync_config.local.h"
-os.umask(0o077)
-with NamedTemporaryFile(
-    "w", dir=data, prefix=".sync-", encoding="utf-8", delete=False
-) as output:
-    staged = Path(output.name)
-    output.write(header)
-try:
-    staged.replace(target)
-finally:
-    staged.unlink(missing_ok=True)
-print("Freenove configured locally. Wi-Fi credentials and device token are ignored by Git.")
+
+def saved_wifi(header):
+    credentials = []
+    for name in ("kSyncSsid", "kSyncPassword"):
+        match = re.search(rf'^constexpr char {name}\[\] = ("(?:[^"\\\r\n]|\\.)*");$', header, re.M)
+        if match is None:
+            raise ValueError("Run without --reuse-wifi to enter Wi-Fi credentials in Terminal.")
+        credentials.append(json.loads(match[1]))
+    return credentials
+
+
+def main():
+    root = Path(__file__).resolve().parents[1]
+    data = root / "data"
+    target = root / "firmware/camera_bench/sync_config.local.h"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--origin", help="HTTPS server origin. Defaults to data/device-tls/origin.")
+    parser.add_argument("--ca-file", type=Path, default=data / "device-tls/server.crt",
+                        help="PEM trust anchors for the server. Defaults to the bench certificate.")
+    parser.add_argument("--token-file", type=Path, default=data / "freenove-device.token",
+                        help="Local file holding the device credential.")
+    parser.add_argument("--reuse-wifi", action="store_true", help="Keep Wi-Fi settings from the existing header.")
+    args = parser.parse_args()
+
+    try:
+        origin = args.origin or (data / "device-tls/origin").read_text(encoding="ascii").strip()
+        url = urlsplit(origin)
+        if (url.scheme != "https" or not url.hostname or url.username is not None or any(c.isspace() for c in origin)
+                or url.query or url.fragment or url.path not in ("", "/")):
+            raise ValueError("Enter an HTTPS origin without a path or credentials.")
+        if url.port == 0:
+            raise ValueError("The HTTPS port must be positive.")
+        token = args.token_file.read_text(encoding="ascii").strip()
+        if not re.fullmatch(r"[0-9a-f]{32}\.[A-Za-z0-9_-]{43}", token):
+            raise ValueError("The device token file has an invalid format.")
+        certificate = "\n".join(re.findall(
+            r"-----BEGIN CERTIFICATE-----\r?\n[A-Za-z0-9+/=\r\n]+-----END CERTIFICATE-----",
+            args.ca_file.read_text(encoding="ascii"),
+        )) + "\n"
+        ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_verify_locations(cadata=certificate)
+        if args.reuse_wifi:
+            ssid, password = saved_wifi(target.read_text(encoding="utf-8"))
+        else:
+            if not sys.stdin.isatty():
+                raise ValueError("Run this command in Terminal so the Wi-Fi password stays hidden.")
+            ssid = input("Wi-Fi network name (SSID): ")
+            password = getpass("Wi-Fi password (hidden): ")
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+    if not ssid or not password:
+        parser.error("Enter the SSID and password for a 2.4 GHz compatible network.")
+    settings = {
+        "kSyncSsid": ssid,
+        "kSyncPassword": password,
+        "kSyncOrigin": origin.rstrip("/"),
+        "kSyncToken": token,
+    }
+    header = "#pragma once\n\n"
+    header += "".join(
+        f"constexpr char {name}[] = {json.dumps(value, ensure_ascii=False)};\n"
+        for name, value in settings.items()
+    )
+    header += f'constexpr char kSyncCertificate[] = R"pem({certificate})pem";\n'
+    os.umask(0o077)
+    with NamedTemporaryFile("w", dir=data, prefix=".sync-", encoding="utf-8", delete=False) as output:
+        staged = Path(output.name)
+        output.write(header)
+    try:
+        staged.replace(target)
+    finally:
+        staged.unlink(missing_ok=True)
+    print("Freenove configured locally. Wi-Fi credentials and device token are ignored by Git.")
+
+
+if __name__ == "__main__":
+    main()

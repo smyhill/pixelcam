@@ -32,3 +32,16 @@ In the Render service’s **Environment** settings, add `PIXELCAM_OWNER_USER_ID`
 - Verify ingest first with synthetic photos over HTTPS and a separate device credential. Once the custom domain is verified, configure the Freenove for it using an approved CA chain and test before relying on it on a walk. Keep credentials and data exports in private storage outside Git.
 - Before importing private media, make a separate backup and exercise a restore. Use the SQLite online backup API for `gallery.sqlite3`, then copy the associated `photos/` and `telemetry/` directories to the same private export. Restore to a separate data directory, start a service against that copy, and verify sign-in and image access before any live restore. Keep the hosted Django secret in Render so sessions and identity checks remain consistent.
 - Run `python server/manage.py check --deploy` in the hosted environment. HSTS is scoped to the gallery hostname. Login throttling uses account names so shared reverse-proxy addresses do not lock out unrelated accounts.
+
+### Configure the Freenove for hosted sync
+
+Give the board a separate hosted device credential. Store it on the Mac as `data/hosted-device/freenove.token`. The server stores only the credential digest. Prepare a PEM of trusted root certificates that verifies `pixelcam.myhill.net`, and save it as `data/hosted-device/render-roots.pem`. Render can renew its leaf certificate, so use the trusted roots for its issuers. [Render TLS](https://render.com/docs/tls) · [Mozilla CA roots](https://curl.se/docs/caextract.html)
+
+```sh
+.venv/bin/python tools/configure-sync --origin https://pixelcam.myhill.net \
+  --ca-file data/hosted-device/render-roots.pem \
+  --token-file data/hosted-device/freenove.token --reuse-wifi
+./tools/arduino build
+```
+
+Omit `--reuse-wifi` to enter Wi-Fi credentials privately in Terminal. After flashing the verified board, replay the simulated walk with `--auto-sync` to check upload into an owner-visible draft. The original photos and telemetry remain on microSD.
