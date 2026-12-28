@@ -69,9 +69,11 @@ printf 'https://%s:8443\n' "$lan_ip" > data/device-tls/origin
 
 Run `.venv/bin/python tools/configure-sync` in Terminal to supply Wi-Fi credentials locally, then build and flash. The generated firmware header and the credentials under `data/` are ignored by Git. If the Mac's IP changes, update the certificate and origin, then rebuild the device configuration.
 
-Record a session with `s`, `c` or `b`, and `e`. Send `y` followed by Enter to sync the last session ended since boot, or `y <session-id>` to select an older completed session. The originals stay on microSD. The board uploads any heart-rate CSV over HTTPS before asking the API to finalize the session. The gallery shows a draft only after the API verifies the entire manifest, including the telemetry digest and row count when present.
+Start a Polar walk with `r` and end it with `e`. The Freenove records to microSD with Wi-Fi off. Ending the walk queues the completed session. While idle, the board periodically tries the configured home network and uploads queued walks when it joins. Keep the board powered, or power it back on at home to resume its queue. The gallery shows a draft only after the API verifies the entire manifest, including any telemetry. The originals and the upload receipt stay on microSD.
 
-If Wi-Fi drops during sync, the board rejoins and retries the affected request using the same IDs and file digests. Each request has up to four attempts with increasing backoff. If the connection stays down beyond those attempts, the session remains on microSD and can be synced later with `y <session-id>`. The bench replay accepts `--sync --drop-test` to force two temporary drops on the Freenove alone and verify that the server accepts both repeated uploads without creating duplicates.
+For bench work, `s` starts a card-only session and `a` starts a simulated walk that will auto-sync after `e`. Older sessions and card-only bench sessions can still be sent with `y <session-id>`.
+
+If Wi-Fi drops during sync, the board rejoins and retries the affected request using the same IDs and file digests. Each request has up to four attempts with increasing backoff. A queued walk stays pending on microSD if those attempts run out. The board checks again on its own and resumes pending walks after reboot. The bench replay accepts `--sync --drop-test` to test temporary drops on the Freenove alone and `--auto-sync` to check automatic upload.
 
 To run the synthetic HTTPS smoke test, create a separate simulator device and pass the trusted certificate to the client.
 
@@ -116,11 +118,11 @@ The replay repeats valid readings to warm up the rolling baseline, injects a ris
 
 The board appends heart-rate rows to `/pixelcam/sessions/<session-id>/heart-rate.csv` on microSD. The CSV records the board's elapsed time, sample source, BPM, contact, usability and whether a sample triggered a burst. Replay rows carry a separate simulated clock and simulated BPM. Live sessions record notification age and periodic gaps during missing or unusable readings. A completed manifest lists the CSV and row count. An interrupted session retains its readable rows, with the final count left unknown.
 
-Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Use `--sync` to also send it to the local gallery, where the album shows a heart-rate chart and an authenticated CSV download. Simulated sessions use the virtual clock for the chart and label it separately from the photo capture offsets. Synced CSVs are private files under ignored `data/telemetry/`.
+Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Use `--auto-sync` to exercise the automatic upload path. The album shows a heart-rate chart and an authenticated CSV download. Simulated sessions use the virtual clock for the chart and label it separately from the photo capture offsets. Synced CSVs are private files under ignored `data/telemetry/`.
 
 ### Direct Polar H10 connection
 
-When the sensor arrives, use its printed sensor ID with the Freenove serial monitor. The Mac's Bluetooth UUID is specific to the Mac. Send `p <sensor-id>` to save the ID on the board and `r` to start an H10 session. The Freenove looks for the matching Polar H10 name and subscribes to the standard Heart Rate Measurement characteristic. Only that configured target is retried on disconnect. Use `e` to end and wait for `POLAR receiver stopped` before syncing. Send `p -` while idle to clear the saved ID.
+When the sensor arrives, use its printed sensor ID with the Freenove serial monitor. The Mac's Bluetooth UUID is specific to the Mac. Send `p <sensor-id>` to save the ID on the board and `r` to start an H10 session. The Freenove looks for the matching Polar H10 name and subscribes to the standard Heart Rate Measurement characteristic. Only that configured target is retried on disconnect. Use `e` to end. The board stops the Polar receiver before it attempts automatic sync. Send `p -` while idle to clear the saved ID.
 
 For the first hardware check, watch for `POLAR subscribed` and a few `POLAR sample` lines during a 15-second seated test. The detector still needs its 30-second baseline warmup before it can trigger a burst. Use `s` for the simulated replay.
 

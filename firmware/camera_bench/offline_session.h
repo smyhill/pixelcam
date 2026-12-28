@@ -30,9 +30,10 @@ void makeUuid(char (&id)[kUuidSize]);
 class OfflineSession {
  public:
   bool recover();
-  bool start();
+  bool start(bool autoSync = false);
   bool end();
   bool active() const { return id_[0] != '\0'; }
+  bool autoSyncRequested() const { return autoSync_; }
   const char *lastCompleted() const { return lastCompleted_; }
   bool faulted() const { return faulted_; }
   void markFault() { faulted_ = true; }
@@ -52,4 +53,5 @@ class OfflineSession {
   unsigned long telemetryCount_ = 0;
   size_t telemetryBytes_ = 0;
   bool faulted_ = false;
+  bool autoSync_ = false;
 };

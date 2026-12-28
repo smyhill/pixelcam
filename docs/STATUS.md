@@ -88,6 +88,12 @@
 - In a 3.081-second simulated recording, the board wrote three photos and 54 telemetry rows. During upload the test shut off the Freenove's Wi-Fi after the API accepted the telemetry and again after it accepted the first photo. The board reconnected both times, resent those uploads, received HTTP 200 for both retries, and finalized without another sync command.
 - Verified one local draft, three decodable JPEGs, and one CSV matching the card copy byte for byte. No captured media, telemetry or credentials were committed. A real H10 session remains untested.
 
+## Automatic walk sync
+
+- Pushed `7b21c9a` to `origin/main`. Ending a Polar walk or an automatic-sync bench session now stores the queue flag in the completed microSD manifest. The Freenove keeps Wi-Fi off while recording, checks only the configured home network while idle, and backs off when it cannot connect. After the server acknowledges completion, the board writes a durable receipt and retains the originals. Ordinary card-only bench sessions and legacy manifests remain manually syncable.
+- Built and flashed the updated firmware. Ended a 3.386-second simulated walk without sending `y`. The board joined home Wi-Fi automatically and uploaded one private draft containing three decoded JPEGs and all 54 telemetry rows. The saved CSV matched the card copy byte for byte.
+- Reset the board after ending a separate one-row session and before its first Wi-Fi check. The board found and uploaded the pending session on reboot and skipped the earlier session with a receipt. All photos and telemetry stayed off GitHub.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.

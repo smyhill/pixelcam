@@ -22,13 +22,38 @@ constexpr uint32_t kNetworkWaitMs = 12000;
 constexpr uint8_t kRequestAttempts = 4;
 constexpr uint32_t kInitialBackoffMs = 300;
 constexpr time_t kEarliestValidClock = 1735689600;  // 2025-01-01 UTC.
+constexpr char kSessions[] = "/pixelcam/sessions";
+constexpr uint32_t kAutoStartMs = 1500;
+constexpr uint32_t kAutoJoinWindowMs = 8000;
+constexpr uint32_t kFirstAutoRetryMs = 8000;
+constexpr uint32_t kMaxAutoRetryMs = 60000;
+
+struct AutomaticSync {
+  String lastAttempted;
+  String pending;
+  uint32_t due = 0;
+  uint32_t retryMs = kFirstAutoRetryMs;
+  bool discover = true;
+  bool joining = false;
+};
+
+AutomaticSync automaticSync;
+
+bool homeWiFiConnected() {
+  return WiFi.getMode() == WIFI_STA && WiFi.isConnected() && WiFi.SSID() == kSyncSsid;
+}
+
+void joinHomeWiFi() {
+  WiFi.persistent(false);
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(false);
+  WiFi.begin(kSyncSsid, kSyncPassword);
+}
 
 bool connectNetwork() {
-  if (WiFi.getMode() != WIFI_STA || !WiFi.isConnected()) {
+  if (!homeWiFiConnected()) {
     Serial.println("SYNC joining Wi-Fi");
-    WiFi.mode(WIFI_STA);
-    WiFi.setAutoReconnect(false);
-    WiFi.begin(kSyncSsid, kSyncPassword);
+    joinHomeWiFi();
     if (WiFi.waitForConnectResult(kNetworkWaitMs) != WL_CONNECTED) {
       Serial.println("SYNC Wi-Fi connection unavailable");
       return false;
@@ -68,6 +93,85 @@ bool validId(const char *id) {
 bool readJson(const String &path, JsonDocument &document) {
   File file = SD_MMC.open(path, FILE_READ);
   return file && !deserializeJson(document, file);
+}
+
+String sessionFolder(const char *id) {
+  return String(kSessions) + "/" + id;
+}
+
+bool validReceipt(const String &path, const char *id) {
+  File file = SD_MMC.open(path, FILE_READ);
+  uint8_t receipt[37];
+  return file && file.size() == sizeof(receipt) &&
+         file.read(receipt, sizeof(receipt)) == sizeof(receipt) &&
+         memcmp(receipt, id, 36) == 0 && receipt[36] == '\n';
+}
+
+bool saveReceipt(const String &folder, const char *id) {
+  const String receipt = folder + "/sync.done";
+  if (validReceipt(receipt, id)) {
+    return true;
+  }
+  const String temporary = folder + "/sync.tmp";
+  File file = SD_MMC.open(temporary, FILE_WRITE);
+  if (!file) {
+    return false;
+  }
+  const size_t written = file.printf("%s\n", id);
+  file.flush();
+  file.close();
+  if (written != 37 || !validReceipt(temporary, id)) {
+    return false;
+  }
+  if (SD_MMC.exists(receipt) && !SD_MMC.remove(receipt)) {
+    return false;
+  }
+  return SD_MMC.rename(temporary, receipt);
+}
+
+String nextQueuedSession(const String &after) {
+  File sessions = SD_MMC.open(kSessions);
+  if (!sessions || !sessions.isDirectory()) {
+    return {};
+  }
+  String first, next;
+  for (File entry = sessions.openNextFile(); entry; entry = sessions.openNextFile()) {
+    if (!entry.isDirectory() || !validId(entry.name())) {
+      continue;
+    }
+    const String id(entry.name());
+    const String folder = sessionFolder(id.c_str());
+    if (validReceipt(folder + "/sync.done", id.c_str())) {
+      continue;
+    }
+    JsonDocument manifest;
+    if (!readJson(folder + "/manifest.json", manifest) || manifest["status"] != "complete" ||
+        manifest["session_id"] != id || manifest["auto_sync"] != true) {
+      continue;
+    }
+    if (first.isEmpty() || id < first) {
+      first = id;
+    }
+    if (id > after && (next.isEmpty() || id < next)) {
+      next = id;
+    }
+  }
+  // A session that could not upload must not prevent trying other queued sessions.
+  return next.isEmpty() ? first : next;
+}
+
+void advanceAutomaticSync(bool transferred) {
+  automaticSync.lastAttempted = automaticSync.pending;
+  automaticSync.pending = "";
+  automaticSync.joining = false;
+  automaticSync.discover = true;
+  if (transferred) {
+    automaticSync.retryMs = kFirstAutoRetryMs;
+    automaticSync.due = millis() + kAutoStartMs;
+  } else {
+    automaticSync.due = millis() + automaticSync.retryMs;
+    automaticSync.retryMs = min(automaticSync.retryMs * 2, kMaxAutoRetryMs);
+  }
 }
 
 class SyncTransport {
@@ -282,7 +386,7 @@ bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
     Serial.println("ERROR sync requires y <completed session UUID>");
     return false;
   }
-  const String folder = String("/pixelcam/sessions/") + sessionId;
+  const String folder = sessionFolder(sessionId);
   JsonDocument manifest;
   if (!readJson(folder + "/manifest.json", manifest) || manifest["status"] != "complete" ||
       manifest["session_id"] != sessionId ||
@@ -296,10 +400,57 @@ bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
   SyncTransport transport(simulateDrop);
   const bool transferred = transferSession(transport, folder, sessionId, manifest);
   WiFi.mode(WIFI_OFF);
-  if (transferred) {
-    Serial.printf("SYNC complete %s\n", sessionId);
+  if (!transferred) {
+    return false;
   }
-  return transferred;
+  if (!saveReceipt(folder, sessionId)) {
+    Serial.println("SYNC server acknowledged completion but could not save the microSD receipt");
+    return false;
+  }
+  Serial.printf("SYNC complete %s\n", sessionId);
+  return true;
+}
+
+void notifyAutomaticSync() {
+  automaticSync.discover = true;
+  automaticSync.due = millis() + kAutoStartMs;
+}
+
+void pauseAutomaticSync() {
+  if (automaticSync.joining) {
+    WiFi.mode(WIFI_OFF);
+    automaticSync.joining = false;
+    notifyAutomaticSync();
+  }
+}
+
+void pollAutomaticSync() {
+  if (automaticSync.joining) {
+    if (homeWiFiConnected()) {
+      Serial.printf("AUTO SYNC uploading %s\n", automaticSync.pending.c_str());
+      const bool transferred = syncCompletedSession(automaticSync.pending.c_str());
+      Serial.printf("AUTO SYNC %s %s\n", transferred ? "complete" : "deferred",
+                    automaticSync.pending.c_str());
+      advanceAutomaticSync(transferred);
+    } else if (static_cast<int32_t>(millis() - automaticSync.due) >= 0) {
+      WiFi.mode(WIFI_OFF);
+      Serial.println("AUTO SYNC waiting for configured Wi-Fi");
+      advanceAutomaticSync(false);
+    }
+    return;
+  }
+  if (!automaticSync.discover || static_cast<int32_t>(millis() - automaticSync.due) < 0) {
+    return;
+  }
+  automaticSync.pending = nextQueuedSession(automaticSync.lastAttempted);
+  if (automaticSync.pending.isEmpty()) {
+    automaticSync.discover = false;
+    return;
+  }
+  Serial.printf("AUTO SYNC queued %s; joining configured Wi-Fi\n", automaticSync.pending.c_str());
+  joinHomeWiFi();
+  automaticSync.joining = true;
+  automaticSync.due = millis() + kAutoJoinWindowMs;
 }
 
 #else
@@ -307,4 +458,8 @@ bool syncCompletedSession(const char *, bool) {
   Serial.println("ERROR sync is not provisioned; run tools/configure-sync and reflash");
   return false;
 }
+
+void notifyAutomaticSync() {}
+void pollAutomaticSync() {}
+void pauseAutomaticSync() {}
 #endif

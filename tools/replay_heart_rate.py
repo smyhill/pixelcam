@@ -50,7 +50,7 @@ class Replay:
             elif line.startswith("SAVED "):
                 self.photos += 1
                 print(line, flush=True)
-            elif line.startswith("SYNC "):
+            elif line.startswith(("SYNC ", "AUTO SYNC ")):
                 self.sync_events.append(line)
                 print(line, flush=True)
             match = re.fullmatch(pattern, line)
@@ -79,13 +79,14 @@ class Replay:
         self.expect(rf"TELEMETRY END {session_id}")
         return bytes(output)
 
-    def run(self, readings, sync, telemetry_output=None, drop_test=False):
+    def run(self, readings, sync, telemetry_output=None, drop_test=False, auto_sync=False):
         rest = int(median(readings))
         spike = min(300, max(rest + 20, (145 * rest + 99) // 100))
         if spike < rest + 15 or 100 * spike < 130 * rest:
             raise ValueError("The simulated baseline is too high for this rise fixture.")
         self.send("?", r"SESSION idle")
-        session_id = self.send("s", r"SESSION started ([a-f0-9-]{36})")[1]
+        start = "a" if auto_sync else "s"
+        session_id = self.send(start, r"SESSION started ([a-f0-9-]{36})")[1]
         print(f"Session {session_id}: replaying simulated baseline then {spike} BPM.", flush=True)
 
         for second in range(31):
@@ -112,6 +113,9 @@ class Replay:
                       opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
                 output.write(payload)
             print(f"Verified {len(rows)} on-card telemetry rows: {telemetry_output}", flush=True)
+        if auto_sync:
+            self.expect(rf"AUTO SYNC complete {session_id}", timeout=100)
+            print("Verified automatic upload after ending the simulated walk.", flush=True)
         if sync:
             command = "y!" if drop_test else "y"
             self.send(f"{command} {session_id}", rf"SYNC complete {session_id}", timeout=90)
@@ -133,7 +137,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("csv", type=Path, help="CSV produced by log_heart_rate.py --simulate.")
     parser.add_argument("--port", required=True, help="The Freenove's verified USB serial port.")
-    parser.add_argument("--sync", action="store_true", help="Sync to the configured local device API.")
+    sync_mode = parser.add_mutually_exclusive_group()
+    sync_mode.add_argument("--sync", action="store_true", help="Request a manual sync.")
+    sync_mode.add_argument("--auto-sync", action="store_true", help="End a queued walk without sending y.")
     parser.add_argument("--drop-test", action="store_true", help="Force Wi-Fi drops during bench sync.")
     parser.add_argument("--telemetry-output", type=Path, help="Read back the card CSV to a new local file.")
     args = parser.parse_args()
@@ -147,7 +153,7 @@ def main():
         port.rts = False
         port.open()
         with port:
-            Replay(port).run(readings, args.sync, args.telemetry_output, args.drop_test)
+            Replay(port).run(readings, args.sync, args.telemetry_output, args.drop_test, args.auto_sync)
     except (OSError, ValueError, KeyError, SerialException) as error:
         print(f"Replay failed: {error}", file=sys.stderr)
         return 1

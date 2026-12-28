@@ -65,7 +65,7 @@ bool append(File &file, size_t &written, const char *format, Args... args) {
 
 bool writeManifest(const char *directory, const char *id, const char *status,
                    const char *duration, bool complete, unsigned long photoCount,
-                   unsigned long telemetryCount = 0) {
+                   unsigned long telemetryCount = 0, bool autoSync = false) {
   char temporary[kSessionPathSize];
   char destination[kSessionPathSize];
   snprintf(temporary, sizeof(temporary), "%s/manifest.tmp", directory);
@@ -94,6 +94,9 @@ bool writeManifest(const char *directory, const char *id, const char *status,
     }
   }
   if (complete) {
+    if (autoSync && !append(file, written, ",\"auto_sync\":true")) {
+      return false;
+    }
     if (!append(file, written, ",\"expected_photo_count\":%lu,\"expected_photo_ids\":[",
                 photoCount)) {
       return false;
@@ -175,7 +178,7 @@ bool OfflineSession::recover() {
   return true;
 }
 
-bool OfflineSession::start() {
+bool OfflineSession::start(bool autoSync) {
   if (active()) {
     return false;
   }
@@ -200,6 +203,7 @@ bool OfflineSession::start() {
   telemetryCount_ = 0;
   telemetryBytes_ = 0;
   faulted_ = false;
+  autoSync_ = autoSync;
   Serial.printf("SESSION started %s\n", id_);
   return true;
 }
@@ -222,7 +226,8 @@ bool OfflineSession::end() {
     }
   }
   const char *status = faulted_ ? "interrupted" : "complete";
-  if (!writeManifest(directory, id_, status, duration, !faulted_, photoCount_, telemetryCount_)) {
+  if (!writeManifest(directory, id_, status, duration, !faulted_, photoCount_,
+                     telemetryCount_, autoSync_)) {
     return false;
   }
   Serial.printf("SESSION %s %s photos=%lu\n", status, id_, photoCount_);

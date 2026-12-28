@@ -291,13 +291,18 @@ void simulateHeartRate(const String &input) {
   Serial.printf("SYNTHETIC HR sample at_ms=%" PRIu32 "\n", atMs);
 }
 
-void startSession(bool usePolar) {
+void startSession(bool usePolar, bool autoSync) {
   if (usePolar && !polarTargetConfigured()) {
     Serial.println("ERROR configure the Polar H10 sensor ID with p before starting a live session");
     return;
   }
-  if (!cameraReady || !cardReady || !sessionStorageReady || polarReceiverBusy() || !session.start()) {
+  if (!cameraReady || !cardReady || !sessionStorageReady || polarReceiverBusy() || session.active()) {
     Serial.println("ERROR cannot start session; check camera/card or end the current session");
+    return;
+  }
+  pauseAutomaticSync();
+  if (!session.start(autoSync)) {
+    Serial.println("ERROR could not start the on-card session");
     return;
   }
   heartRate = HeartRateDetector{};
@@ -474,7 +479,7 @@ void printStatus() {
   session.printStatus();
   Serial.printf("POLAR configured=%s receiver=%s\n", polarTargetConfigured() ? "yes" : "no",
                 polarReceiverBusy() ? "running" : "idle");
-  Serial.println("Commands: s bench start, r Polar start, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y sync, u unmount, ? status");
+  Serial.println("Commands: s local bench, a auto-sync bench, r Polar walk, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y manual sync, u unmount, ? status");
 }
 }  // namespace
 
@@ -505,6 +510,9 @@ void loop() {
   }
   logPolarGap();
   if (!Serial.available()) {
+    if (cardReady && sessionStorageReady && !session.active() && !polarReceiverBusy()) {
+      pollAutomaticSync();
+    }
     delay(10);
     return;
   }
@@ -521,17 +529,23 @@ void loop() {
         Serial.println("ERROR sync requires a mounted card and an ended session");
       } else if (polarReceiverBusy()) {
         Serial.println("ERROR wait for the Polar receiver to stop before syncing");
-      } else if (!syncCompletedSession(id.isEmpty() ? session.lastCompleted() : id.c_str(),
-                                       simulateDrop)) {
-        Serial.println("ERROR sync incomplete; all session files remain on microSD");
+      } else {
+        pauseAutomaticSync();
+        if (!syncCompletedSession(id.isEmpty() ? session.lastCompleted() : id.c_str(),
+                                  simulateDrop)) {
+          Serial.println("ERROR sync incomplete; all session files remain on microSD");
+        }
       }
       break;
     }
     case 's':
-      startSession(false);
+      startSession(false, false);
+      break;
+    case 'a':
+      startSession(false, true);
       break;
     case 'r':
-      startSession(true);
+      startSession(true, true);
       break;
     case 'p': {
       String id = Serial.readStringUntil('\n');
@@ -554,14 +568,21 @@ void loop() {
       }
       break;
     }
-    case 'e':
+    case 'e': {
+      const bool autoSync = session.autoSyncRequested();
       if (!session.end()) {
         Serial.println("ERROR cannot finalize session; check status and card");
-      } else if (polarSession) {
-        polarSession = false;
-        stopPolarReceiver();
+      } else {
+        if (polarSession) {
+          polarSession = false;
+          stopPolarReceiver();
+        }
+        if (autoSync && !session.faulted()) {
+          notifyAutomaticSync();
+        }
       }
       break;
+    }
     case 'c':
       capture(1);
       break;
@@ -572,6 +593,7 @@ void loop() {
       if (session.active()) {
         Serial.println("ERROR end the session before unmounting");
       } else {
+        pauseAutomaticSync();
         unmountCard();
       }
       break;
