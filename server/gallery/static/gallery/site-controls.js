@@ -17,18 +17,18 @@ for (const popover of popovers) {
   });
 }
 
-const albumShare = document.querySelector("[data-album-share]");
-if (albumShare) {
-  const url = albumShare.querySelector("input");
-  const status = albumShare.querySelector("[role=status]");
-  const copy = albumShare.querySelector("[data-copy-album]");
-  const share = albumShare.querySelector("[data-native-share]");
+const linkShare = document.querySelector("[data-link-share]");
+if (linkShare) {
+  const url = linkShare.querySelector("input");
+  const status = linkShare.querySelector("[role=status]");
+  const copy = linkShare.querySelector("[data-copy-link]");
+  const share = linkShare.querySelector("[data-native-share]");
 
   copy.hidden = false;
   copy.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(url.value);
-      status.textContent = "Link copied. Viewers need to sign in.";
+      status.textContent = copy.dataset.copyMessage;
     } catch {
       url.focus();
       url.select();
@@ -42,7 +42,7 @@ if (albumShare) {
       try {
         await navigator.share({title: document.querySelector("h1").textContent, url: url.value});
       } catch (error) {
-        if (error.name !== "AbortError") status.textContent = "Use Copy link to share this album.";
+        if (error.name !== "AbortError") status.textContent = "Copy the link to share it from another app.";
       }
     });
   }

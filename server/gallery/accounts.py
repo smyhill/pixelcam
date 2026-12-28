@@ -7,7 +7,6 @@ from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
-from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -18,7 +17,6 @@ from django.views.decorators.http import require_http_methods
 from .forms import DeliveryPreferencesForm
 from .models import DeliveryPreferences, ViewerInvite
 from .outbox import update_delivery_preferences
-from .permissions import is_owner
 
 
 def invite_digest(token):
@@ -29,8 +27,6 @@ def invite_digest(token):
 @login_required
 @require_http_methods(["GET", "HEAD", "POST"])
 def invite_viewer(request):
-    if not is_owner(request.user):
-        raise PermissionDenied
     invite_url = None
     if request.method == "POST":
         token = token_urlsafe(32)

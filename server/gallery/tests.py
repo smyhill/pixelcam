@@ -204,7 +204,7 @@ class GalleryImportTests(TestCase):
             page = self.client.get(album_url)
             self.assertContains(page, "Share album")
             self.assertContains(page, f'value="https://pixelcam.test{album_url}"')
-            self.assertNotContains(page, "Invite a viewer")
+            self.assertContains(page, f'href="{reverse("invite_viewer")}"')
             self.assertNotContains(page, "data-open-photo")
             self.assertContains(self.client.get(photo_url), f'data-open-photo="photo-{first.pk}"')
             self.assertNotContains(self.client.get(f"{album_url}?photo={hidden.pk}"), "data-open-photo")

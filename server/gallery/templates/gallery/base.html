@@ -30,10 +30,10 @@
                 <div class="menu-group">
                   <a href="{% url 'sync_status' %}"{% if page == 'sync_status' %} aria-current="page"{% endif %}>Sync status</a>
                   <a href="{% url 'backups' %}"{% if page == 'backups' %} aria-current="page"{% endif %}>Backups</a>
-                  <a href="{% url 'invite_viewer' %}"{% if page == 'invite_viewer' %} aria-current="page"{% endif %}>Invite a viewer</a>
                 </div>
               {% endif %}
               <div class="menu-group">
+                <a href="{% url 'invite_viewer' %}"{% if page == 'invite_viewer' %} aria-current="page"{% endif %}>Invite a viewer</a>
                 <a href="{% url 'delivery_preferences' %}"{% if page == 'delivery_preferences' %} aria-current="page"{% endif %}>Delivery preferences</a>
                 <form method="post" action="{% url 'logout' %}">
                   {% csrf_token %}<button class="text-button" type="submit">Sign out</button>

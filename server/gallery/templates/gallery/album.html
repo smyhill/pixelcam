@@ -14,13 +14,13 @@
       <p class="album-meta"><span id="album-photo-count">{% include "gallery/album_photo_count.html" %}</span> · {{ album.duration_seconds|floatformat:1 }} seconds · {% include 'gallery/album_date.html' %}</p>
     </div>
     {% if share_url %}
-      <details class="site-popover album-share" data-site-popover data-album-share>
+      <details class="site-popover album-share" data-site-popover data-link-share>
         <summary class="popover-toggle">Share album</summary>
         <div class="popover-panel share-panel">
           <label for="album-share-url">Album link</label>
           <input id="album-share-url" type="url" value="{{ share_url }}" readonly>
           <div class="share-actions">
-            <button class="primary" type="button" data-copy-album hidden>Copy link</button>
+            <button class="primary" type="button" data-copy-link data-copy-message="Link copied. Viewers need to sign in." hidden>Copy link</button>
             <button class="secondary" type="button" data-native-share hidden>Share…</button>
           </div>
           <p class="share-status" role="status">Viewers need to sign in.</p>

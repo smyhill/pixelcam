@@ -284,3 +284,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The built-in ImageGen output was resized into `server/gallery/static/gallery/pixelcam-mark.png` and `server/gallery/static/gallery/pixelcam-favicon.png`.
 
 > Use case: logo-brand. Create one production-quality symbol for PixelCam, a private dog-walk photo journal. Design a very simple flat camera mark in the existing journal palette: one deep pine-green rounded tile (#254735), an ivory camera aperture inside, and a tiny warm apricot accent (#dfa271) if it helps. Use a bold, slightly geometric shape with subtle pixel-step character; keep just one focal element and very few details. Center it in a square with a small transparent margin around the mark and rounded corners. High contrast and instantly recognizable at 16 pixels for a browser favicon. No wording, letters, lettering, text, dog imagery, scenery, gradients, 3D, outlines around the tile, sheen, shadows, texture, or mockup. A polished standalone app-icon brand mark on genuine transparency.
+
+## Viewer access to invitations
+
+- Every signed-in account can open **Menu → Invite a viewer** and create a seven-day, single-use signup link. The result page supports copying the link and native sharing when available. The recipient creates a viewer account with access to published albums.
+- Passed 50 gallery and device API tests and five hosted settings tests. Verified a viewer can create and copy a link at phone size, a signed-out recipient can create an account, and a used invite cannot be redeemed again.

@@ -45,7 +45,7 @@ pixelcam_owner_id="$(./tools/gallery shell --verbosity 0 -c 'from django.contrib
 ./tools/gallery serve
 ```
 
-Replace `YOUR_USERNAME` with the superuser you created. That account alone can use Django admin, publish albums, return them to draft, and issue viewer invites. For a hosted deployment, set `PIXELCAM_OWNER_USER_ID` to that account’s ID in the hosted database.
+Replace `YOUR_USERNAME` with the superuser you created. That account alone can use Django admin, publish albums, and return them to draft. For a hosted deployment, set `PIXELCAM_OWNER_USER_ID` to that account’s ID in the hosted database.
 
 Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose its cover. The owner can **Hide photo** or **Restore photo** while reviewing a draft. Hiding the cover lets the gallery use the first visible photo instead. **Publish album** shares the album and its visible photos with signed-in viewers. The owner can separately allow the heart-rate chart and photo heart-rate details, and enable the CSV download. Both options start off for new drafts. Return the album to draft to revise the sharing choices and publish it again. Reimporting keeps the existing album and its edits.
 
@@ -69,7 +69,7 @@ When device sync or a microSD import first makes an album with photos ready, Pix
 
 Start the worker with `./tools/gallery run_pixel_post_worker`. Use `--once` to process jobs that are currently due and exit. The worker uses `PUBLIC_BASE_URL` for album links and defaults to `http://127.0.0.1:8000`.
 
-Use **Invite a viewer** to create a one-use link that expires after seven days. Invitees can choose email, text, both, or neither during signup and update their choices under **Delivery preferences**. Use the hosted gallery to invite viewers from other devices.
+Any signed-in account can open **Menu → Invite a viewer** to create and share a one-use link that expires after seven days. Invitees can create a viewer account to see published albums. They can choose email, text, both, or neither during signup and update their choices under **Delivery preferences**. Use the hosted gallery to invite viewers from other devices.
 
 ## Hosted gallery
 

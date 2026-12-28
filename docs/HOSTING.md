@@ -18,7 +18,7 @@ python server/manage.py createsuperuser --username simon
 python server/manage.py shell --verbosity 0 -c 'from django.contrib.auth import get_user_model; print(get_user_model().objects.get(username="simon").pk)'
 ```
 
-In the Render service’s **Environment** settings, add `PIXELCAM_OWNER_USER_ID` with the number printed by the second command. Save and deploy the environment change. This binds publishing, invitations, the outbox, and Django admin to that account. [Render Shell](https://render.com/docs/ssh)
+In the Render service’s **Environment** settings, add `PIXELCAM_OWNER_USER_ID` with the number printed by the second command. Save and deploy the environment change. This binds publishing, outbox management, and Django admin to that account. [Render Shell](https://render.com/docs/ssh)
 
 ## Add the domain
 
