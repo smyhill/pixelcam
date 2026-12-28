@@ -61,6 +61,14 @@
 - Replayed valid readings from the simulator CSV and a controlled rise on the connected Freenove using an accelerated clock. The board triggered once at simulated 36 seconds (111 BPM versus a 75 BPM baseline), with no duplicate burst despite a sustained high rate.
 - The real bench session took 2.658 seconds. The board wrote three 640×480 JPEGs, spaced 700 ms apart, to microSD and synced them to a private local draft. All three files decoded and had one shared event ID. The metadata labels the trigger `synthetic_hr` and leaves the measured BPM fields empty. Physical H10 input remains untested.
 
+## Direct Polar H10 receiver
+
+- Pushed `3843fc8` to `origin/main`. Installed NimBLE-Arduino 2.6.1 and built and flashed the updated Freenove firmware without warnings.
+- Added an explicit stored sensor ID, targeted BLE scanning, the standard Heart Rate Measurement subscription, and reconnection to the configured target. The receiver runs separately from camera and microSD operations. Simulated inputs and live BLE sessions have separate controls and provenance.
+- Native tests passed for 8-bit and 16-bit measurements, contact flags, optional-field validation and detector behavior. On the board, live mode refused to start without an ID. A temporary test ID exercised scanning, rejection of simulated input in live mode, clean receiver shutdown and ID cleanup.
+- Replayed the simulated rise on the updated board. One three-photo burst completed in a 2.522-second bench session. The three JPEGs decoded after syncing to the private local gallery and retained synthetic provenance. The microSD stayed in the board.
+- When the H10 arrives, verify a subscription and live notifications in a short seated test on Simon before testing fit or heart-rate quality on Pixel. No real H10 connection has been tested.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.

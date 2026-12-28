@@ -46,6 +46,12 @@ uint16_t HeartRateDetector::baselineMedian() const {
   return count_ ? median(readings, count_) : 0;
 }
 
+void HeartRateDetector::breakContinuity() {
+  recentCount_ = 0;
+  recentNext_ = 0;
+  trackingRise_ = false;
+}
+
 HeartRateDecision HeartRateDetector::sample(uint32_t atMs, uint16_t bpm, bool contact) {
   if (seenSample_ && atMs <= lastAt_) {
     return {};
@@ -56,9 +62,7 @@ HeartRateDecision HeartRateDetector::sample(uint32_t atMs, uint16_t bpm, bool co
   HeartRateDecision decision{true, {}};
 
   if (!contact || bpm == 0 || atMs - lastValidAt_ > kFreshGapMs) {
-    recentCount_ = 0;
-    recentNext_ = 0;
-    trackingRise_ = false;
+    breakContinuity();
   }
   if (!contact || bpm == 0) {
     return decision;

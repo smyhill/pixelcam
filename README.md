@@ -111,3 +111,11 @@ With the sync firmware flashed and the microSD in the Freenove, use a CSV from t
 ```
 
 The replay repeats valid readings to warm up the rolling baseline, injects a rise with lost contact, then holds the rise with contact. It advances simulated time without waiting between sensor samples. The detector uses its regular timing thresholds and the camera runs a real three-frame burst. The optional `--sync` sends that session to the local HTTPS API, which labels the draft **Simulated heart-rate test**. Recorded BPM fields remain empty and simulated rates are stored separately. The original photos stay on microSD.
+
+### Direct Polar H10 connection
+
+When the sensor arrives, use its printed sensor ID with the Freenove serial monitor. The Mac's Bluetooth UUID is specific to the Mac. Send `p <sensor-id>` to save the ID on the board and `r` to start an H10 session. The Freenove looks for the matching Polar H10 name and subscribes to the standard Heart Rate Measurement characteristic. Only that configured target is retried on disconnect. Use `e` to end and wait for `POLAR receiver stopped` before syncing. Send `p -` while idle to clear the saved ID.
+
+For the first hardware check, watch for `POLAR subscribed` and a few `POLAR sample` lines during a 15-second seated test. The detector still needs its 30-second baseline warmup before it can trigger a burst. Use `s` for the simulated replay.
+
+[Polar H10 pairing instructions](https://support.polar.com/e_manuals/h10-heart-rate-sensor/polar-h10-user-manual-english/pairing.htm) · [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)

@@ -9,7 +9,8 @@ constexpr size_t kSessionPathSize = 112;
 
 struct CaptureEvent {
   char id[kUuidSize]{};
-  const HeartRateTrigger *simulated = nullptr;
+  const HeartRateTrigger *heartRate = nullptr;
+  bool simulated = false;
 };
 
 void makeUuid(char (&id)[kUuidSize]);

@@ -218,19 +218,30 @@ bool OfflineSession::recordPhoto(const char *id, const CaptureEvent &event, unsi
     return false;
   }
   size_t written = 0;
+  const char *source = "manual";
+  if (event.heartRate) {
+    source = event.simulated ? "synthetic_hr" : "hr";
+  }
   if (!append(file, written,
       "{\"session_id\":\"%s\",\"event_id\":\"%s\",\"photo_id\":\"%s\","
       "\"trigger_source\":\"%s\",\"offset_ms\":%" PRIu32 ",\"burst_index\":%u,"
-      "\"captured_at\":null,\"heart_rate_bpm\":null,\"baseline_bpm\":null,"
+      "\"captured_at\":null,"
       "\"width\":%zu,\"height\":%zu,\"bytes\":%zu",
-      id_, event.id, id, event.simulated ? "synthetic_hr" : "manual",
-      offset, burstIndex, width, height, bytes)) {
+      id_, event.id, id, source, offset, burstIndex, width, height, bytes)) {
     return false;
   }
-  if (event.simulated && !append(file, written,
+  if (event.heartRate && !event.simulated) {
+    if (!append(file, written, ",\"heart_rate_bpm\":%u,\"baseline_bpm\":%u",
+                event.heartRate->bpm, event.heartRate->baseline)) {
+      return false;
+    }
+  } else if (!append(file, written, ",\"heart_rate_bpm\":null,\"baseline_bpm\":null")) {
+    return false;
+  }
+  if (event.heartRate && event.simulated && !append(file, written,
       ",\"simulated_heart_rate_bpm\":%u,\"simulated_baseline_bpm\":%u,"
       "\"simulation_at_ms\":%" PRIu32,
-      event.simulated->bpm, event.simulated->baseline, event.simulated->atMs)) {
+      event.heartRate->bpm, event.heartRate->baseline, event.heartRate->atMs)) {
     return false;
   }
   if (!append(file, written, "}\n") ||

@@ -18,6 +18,7 @@ struct HeartRateDecision {
 class HeartRateDetector {
  public:
   HeartRateDecision sample(uint32_t atMs, uint16_t bpm, bool contact);
+  void breakContinuity();
 
  private:
   struct Sample {
