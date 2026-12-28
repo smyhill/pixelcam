@@ -47,6 +47,13 @@
 - Flashed the provisioned board. It captured a three-photo, 1,967 ms session and uploaded its originals and manifest over Wi-Fi and HTTPS with the microSD still in the board. All three uploads returned 201 on the first sync and 200 on a repeat. The live gallery served three decodable 640×480 originals in one owner-visible draft named “Wi-Fi sync bench test.”
 - Device tokens, development TLS keys, Wi-Fi configuration and every captured image are ignored by Git.
 
+## Polar H10
+
+- Pushed device sync commit `a6b8984` to `origin/main`.
+- Installed Bleak 3.1.0 with its macOS CoreBluetooth backend and verified the Mac Bluetooth controller is on. Added an explicit Polar H10 selector, standard Heart Rate Measurement decoding, and private CSV logs.
+- Four logger tests passed. The nine-second simulated run produced five valid measurements, one malformed-packet event, one disconnect and four of nine fresh snapshots. The gaps and bad contact were injected to test logging. No Bluetooth scan, real sensor readings or wearable feasibility measurements were performed.
+- The strap has not arrived. The next hardware step is a 15-second seated test on Simon before any supervised fitting on Pixel.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.

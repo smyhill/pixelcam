@@ -79,3 +79,24 @@ PIXELCAM_DEVICE_TOKEN="$(cat data/simulator-device.token)" \
   .venv/bin/python tools/simulate_session.py --base-url "$(cat data/device-tls/origin)" \
   --ca-file data/device-tls/server.crt
 ```
+
+## Polar H10 logger
+
+Install the Mac BLE dependency and run the nine-second simulation.
+
+```sh
+.venv/bin/python -m pip install -r tools/requirements-heart-rate.txt
+.venv/bin/python tools/log_heart_rate.py --simulate --note "H10 smoke test"
+```
+
+When the strap arrives, the first hardware check is a short seated test on a person. Follow Polar's fitting instructions. Scan for the active strap and pass its ID explicitly. On macOS the ID is a CoreBluetooth UUID for this Mac. If prompted, allow Bluetooth for the Terminal or app running the logger in **System Settings → Privacy & Security → Bluetooth**.
+
+```sh
+.venv/bin/python tools/log_heart_rate.py --scan
+.venv/bin/python tools/log_heart_rate.py --device "<id from scan>" --duration 15 --note "Seated"
+.venv/bin/python -m unittest discover -s tools -p test_log_heart_rate.py
+```
+
+CSV files default to ignored `data/heart-rate/`. Logs distinguish simulated and live sources, include UTC and monotonic timestamps, and record contact status, RR intervals, disconnects, and optional activity notes. The one-second snapshots count a sample as fresh for up to three seconds while connected if BPM is nonzero and contact has not been reported lost. This is a logger coverage check. RSSI appears only on the initial advertisement row when available. The first strap test and the longer supervised Pixel feasibility test are separate checkpoints.
+
+[Bleak macOS backend](https://bleak.readthedocs.io/en/latest/backends/macos.html) · [Bluetooth Heart Rate Service](https://www.bluetooth.com/wp-content/uploads/Files/Specification/HTML/HRS_v1.0/out/en/index-en.html)
