@@ -336,3 +336,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Passed 57 gallery and device API tests and five hosted settings tests. Verified suggested titles, capture-month filtering, cover suggestion and selection, and viewer access in WebKit at 320 and 390 pixels using synthetic photos.
 - The physical Freenove test is paused because the board is away from the Mac. The native clock and short simulated upload tests passed, and the firmware build is ready for the next connected bench test.
 - Deployed `b55932a` to Render and verified the public HTTPS health check and release stylesheet on `pixelcam.myhill.net`. On the deployed release, a rolled-back synthetic fixture verified generated and editable titles, capture-month filtering and the import-date fallback, and owner-only cover suggestion and selection. Automatic SMS remained off and the Freenove test stayed paused.
+
+## Mobile menu dismissal
+
+- The header toggle shows **Close menu** while the menu is open. Outside pointer input dismisses the navigation or album share popover, including taps on plain page content. Escape returns keyboard focus to the toggle.
+- Verified background taps, pointer input without a click, the close toggle, and normal navigation and sharing in iPhone-sized WebKit. Verified outside clicks and Escape in desktop Chromium. Passed 57 gallery and device API tests and five hosted settings tests.

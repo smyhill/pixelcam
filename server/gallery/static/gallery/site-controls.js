@@ -2,11 +2,15 @@
 
 const popovers = document.querySelectorAll("[data-site-popover]");
 
-document.addEventListener("click", (event) => {
+function dismissOutsidePopovers(event) {
   for (const popover of popovers) {
     if (popover.open && !popover.contains(event.target)) popover.open = false;
   }
-});
+}
+
+// Touching plain page content can produce a pointer event without a bubbling click.
+document.addEventListener("pointerdown", dismissOutsidePopovers, true);
+document.addEventListener("click", dismissOutsidePopovers);
 
 for (const popover of popovers) {
   popover.addEventListener("keydown", (event) => {

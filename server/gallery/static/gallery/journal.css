@@ -56,6 +56,11 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
 .menu-icon::before, .menu-icon::after { position: absolute; inset-inline: 0; height: 2px; background: currentColor; content: ""; }
 .menu-icon::before { top: -5px; }
 .menu-icon::after { top: 5px; }
+.menu-close-label, .site-popover[open] .menu-open-label { display: none; }
+.site-popover[open] .menu-close-label { display: inline; }
+.site-popover[open] .menu-icon { background: transparent; }
+.site-popover[open] .menu-icon::before { top: 0; transform: rotate(45deg); }
+.site-popover[open] .menu-icon::after { top: 0; transform: rotate(-45deg); }
 .site-popover:not([open]) > .popover-panel { display: none; }
 .popover-panel {
   position: absolute;

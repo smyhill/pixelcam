@@ -22,7 +22,11 @@
       </a>
       {% if user.is_authenticated %}
         <details class="site-popover" data-site-popover>
-          <summary class="popover-toggle"><span class="menu-icon" aria-hidden="true"></span> Menu</summary>
+          <summary class="popover-toggle">
+            <span class="menu-icon" aria-hidden="true"></span>
+            <span class="menu-open-label">Menu</span>
+            <span class="menu-close-label">Close menu</span>
+          </summary>
           <nav class="popover-panel account-menu" aria-label="Main menu">
             {% with page=request.resolver_match.url_name %}
               <div class="menu-group">
