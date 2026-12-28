@@ -4,8 +4,9 @@
   <a class="back" href="{% url 'album' album.pk %}">← {{ album_title }}</a>
   <h1>Pixel Post</h1>
   <p class="album-meta">
-    {% if live_sms_enabled %}Text delivery is active for verified numbers. Email is in preview.
-    {% else %}Preview only. No messages are sent.{% endif %}
+    {% if live_sms_enabled %}Text delivery is active for verified numbers.{% endif %}
+    {% if live_email_enabled %}Email delivery is active for verified addresses.{% else %}Email is in preview.{% endif %}
+    {% if not live_sms_enabled %}Texts are in preview.{% endif %}
     {% if album.published %}
       Viewers must sign in to open the album link.
     {% else %}
@@ -32,7 +33,7 @@
   </div>
   {% if is_pixelcam_owner %}
     <section class="post-card post-outbox" aria-labelledby="outbox-title">
-      <h2 id="outbox-title">{% if live_sms_enabled %}Outbox{% else %}Dry-run outbox{% endif %}</h2>
+      <h2 id="outbox-title">{% if live_sms_enabled or live_email_enabled %}Outbox{% else %}Dry-run outbox{% endif %}</h2>
       <p><a href="{% url 'pixel_post_history' %}">View delivery history</a></p>
       {% if owner_review_sms %}
         <details>
@@ -48,7 +49,7 @@
             <tr>
               <td>{{ job.viewer.username }}</td><td>{{ job.get_channel_display }}</td>
               <td>{{ job.status_label }}
-                {% if job.provider_id %}<br><a href="https://textbelt.com/status/{{ job.provider_id }}" rel="noreferrer">Check text status</a>{% endif %}
+                {% if job.provider_id and job.live_sms %}<br><a href="https://textbelt.com/status/{{ job.provider_id }}" rel="noreferrer">Check text status</a>{% endif %}
               </td>
             </tr>
           {% endfor %}

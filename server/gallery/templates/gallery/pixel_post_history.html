@@ -4,8 +4,9 @@
   <a class="back" href="{% url 'albums' %}">← Albums</a>
   <h1>Pixel Post delivery history</h1>
   <p class="album-meta">
-    {% if live_sms_enabled %}Live texts are enabled for verified numbers. Email runs in preview.
-    {% else %}Live sending is paused. New notifications run in preview.{% endif %}
+    {% if live_sms_enabled %}Live texts are enabled for verified numbers.{% endif %}
+    {% if live_email_enabled %}Live email is enabled for verified addresses.{% else %}Email runs in preview.{% endif %}
+    {% if not live_sms_enabled %}Texts run in preview.{% endif %}
   </p>
   {% if jobs %}
     <ul class="delivery-history" role="list">
@@ -15,7 +16,7 @@
             <h2><a href="{% url 'album' job.album_id %}">{{ job.album.title }}</a></h2>
             <span class="delivery-status" data-status="{{ job.status }}">{{ job.status_label }}</span>
           </div>
-          <p>{{ job.get_channel_display }}{% if job.channel != 'sms' %} · {{ job.viewer.get_username }}{% endif %} · {% if job.live_sms %}Live{% else %}Preview{% endif %}</p>
+          <p>{{ job.get_channel_display }}{% if job.channel != 'sms' %} · {{ job.viewer.get_username }}{% endif %} · {% if job.live_delivery %}Live{% else %}Preview{% endif %}</p>
           <p>Queued <time datetime="{{ job.queued_at|date:'c' }}">{{ job.queued_at|date:'M j, Y, H:i T' }}</time></p>
         </li>
       {% endfor %}

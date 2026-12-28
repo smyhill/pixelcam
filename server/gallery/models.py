@@ -141,6 +141,7 @@ class ViewerInvite(models.Model):
 class DeliveryPreferences(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     email = models.EmailField(blank=True)
+    email_verified_at = models.DateTimeField(null=True, editable=False)
     phone = models.CharField(max_length=16, blank=True)
     phone_consented_at = models.DateTimeField(null=True, editable=False)
     phone_verified_at = models.DateTimeField(null=True, editable=False)
@@ -170,6 +171,10 @@ class PixelPostDryRun(models.Model):
         REJECTED = "rejected", "Textbelt declined the text"
         UNCERTAIN = "uncertain", "Text delivery uncertain"
         LIMIT = "limit", "Daily text limit reached"
+        EMAIL_ACCEPTED = "mail_accept", "Accepted by Resend"
+        EMAIL_REJECTED = "mail_reject", "Resend declined the email"
+        EMAIL_UNCERTAIN = "mail_unknown", "Email delivery uncertain"
+        EMAIL_LIMIT = "mail_limit", "Daily email limit reached"
 
     album = models.ForeignKey(Album, on_delete=models.CASCADE, related_name="pixel_post_dry_runs")
     viewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -183,8 +188,14 @@ class PixelPostDryRun(models.Model):
     lease_expires_at = models.DateTimeField(null=True)
     payload_bytes = models.PositiveIntegerField(null=True)
     live_sms = models.BooleanField(default=False)
+    live_email = models.BooleanField(default=False, db_default=False)
     sms_started_at = models.DateTimeField(null=True, db_index=True)
-    provider_id = models.CharField(max_length=32, blank=True)
+    email_started_at = models.DateTimeField(null=True, db_index=True)
+    provider_id = models.CharField(max_length=36, blank=True)
+
+    @property
+    def live_delivery(self):
+        return self.live_sms or self.live_email
 
     @property
     def status_label(self):

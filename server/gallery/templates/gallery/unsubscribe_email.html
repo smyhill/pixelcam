@@ -1,0 +1,13 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Unsubscribe from Pixel Post emails{% endblock %}
+{% block content %}
+  {% if done %}
+    <h1>Unsubscribed from Pixel Post emails</h1>
+  {% else %}
+    <h1>Unsubscribe from Pixel Post emails</h1>
+    <form method="post">
+      {% csrf_token %}
+      <button class="primary" type="submit">Unsubscribe</button>
+    </form>
+  {% endif %}
+{% endblock %}

@@ -336,11 +336,12 @@ def pixel_post_history(request):
     if not is_owner(request.user):
         raise PermissionDenied
     jobs = PixelPostDryRun.objects.select_related("album", "viewer").only(
-        "album__title", "viewer__username", "channel", "status", "attempts", "queued_at", "live_sms",
+        "album__title", "viewer__username", "channel", "status", "attempts", "queued_at", "live_sms", "live_email",
     ).order_by("-queued_at", "-pk")
     return render(request, "gallery/pixel_post_history.html", {
         "jobs": Paginator(jobs, 25).get_page(request.GET.get("page")),
         "live_sms_enabled": bool(settings.PIXELCAM_TEXTBELT_KEY),
+        "live_email_enabled": settings.PIXELCAM_EMAIL_ENABLED,
     })
 
 
@@ -368,11 +369,12 @@ def pixel_post(request, album_id, variant="page"):
     context["cover_url"] = reverse("pixel_post_cover", args=[album.pk]) if jpeg else None
     context["viewer_sms"] = viewer_text(album_url)
     context["live_sms_enabled"] = bool(settings.PIXELCAM_TEXTBELT_KEY)
+    context["live_email_enabled"] = settings.PIXELCAM_EMAIL_ENABLED
     if is_owner(request.user):
         jobs = list(album.pixel_post_dry_runs.select_related("viewer").order_by("viewer__username", "channel"))
         context["outbox_jobs"] = jobs
         context["outbox_pending"] = any(
-            not job.live_sms and job.status in (PixelPostDryRun.Status.QUEUED, *MANUAL_RETRY) for job in jobs
+            not job.live_delivery and job.status in (PixelPostDryRun.Status.QUEUED, *MANUAL_RETRY) for job in jobs
         )
         if any(job.channel == PixelPostDryRun.Channel.REVIEW_SMS for job in jobs):
             review_url = settings.PUBLIC_BASE_URL.rstrip("/") + reverse("album", args=[album.pk])

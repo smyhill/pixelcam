@@ -4,6 +4,9 @@ from datetime import timedelta
 import re
 from urllib.parse import urlsplit
 
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+
 from settings import *
 
 
@@ -46,6 +49,16 @@ SESSION_COOKIE_SECURE = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = True
 EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
+PIXELCAM_RESEND_API_KEY = os.environ.get("PIXELCAM_RESEND_API_KEY", "").strip()
+PIXELCAM_EMAIL_FROM = os.environ.get("PIXELCAM_EMAIL_FROM", "").strip()
+PIXELCAM_EMAIL_ENABLED = os.environ.get("PIXELCAM_EMAIL_ENABLED") == "1"
+if PIXELCAM_EMAIL_ENABLED:
+    try:
+        validate_email(PIXELCAM_EMAIL_FROM)
+    except ValidationError as error:
+        raise ImproperlyConfigured("Set PIXELCAM_EMAIL_FROM to the verified sender address.") from error
+    if not PIXELCAM_RESEND_API_KEY:
+        raise ImproperlyConfigured("Live Pixel Post email needs a Resend sending key.")
 
 if os.environ.get("PIXELCAM_TEXTBELT_ENABLED") == "1":
     PIXELCAM_TEXTBELT_KEY = os.environ.get("PIXELCAM_TEXTBELT_KEY", "").strip()

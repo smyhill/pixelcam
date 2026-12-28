@@ -14,6 +14,22 @@
             <li class="post-card">
               <h3>{{ viewer.get_username }}</h3>
               {% with preferences=viewer.deliverypreferences %}
+                {% if preferences.email %}
+                  <p class="album-meta">
+                    Email opted in · {% if preferences.email_verified_at %}Verified{% else %}Awaiting verification{% endif %}
+                  </p>
+                  <p>{{ preferences.email }}</p>
+                  {% if not preferences.email_verified_at %}
+                    <p class="album-meta">Confirm this address with the viewer before verifying it.</p>
+                    <form method="post" action="{% url 'verify_viewer_email' viewer.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="email" value="{{ preferences.email }}">
+                      <button class="primary" type="submit" aria-label="Verify email for {{ viewer.get_username }}">Verify email</button>
+                    </form>
+                  {% endif %}
+                {% else %}
+                  <p class="album-meta">Email off</p>
+                {% endif %}
                 {% if preferences.phone and preferences.phone_consented_at %}
                   <p class="album-meta">
                     Texts opted in · {% if preferences.phone_verified_at %}Verified{% else %}Awaiting verification{% endif %}

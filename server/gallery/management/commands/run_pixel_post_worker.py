@@ -20,7 +20,7 @@ class Command(BaseCommand):
             raise CommandError("The poll interval must be at least one second.")
         if once:
             count = 0
-            while process_next_job(settings.PUBLIC_BASE_URL, include_live_sms=True):
+            while process_next_job(settings.PUBLIC_BASE_URL, include_live_sms=True, include_live_email=True):
                 count += 1
             self.stdout.write(f"Processed {count} outbox entries.")
             return
@@ -37,7 +37,7 @@ class Command(BaseCommand):
         try:
             while not stop.is_set():
                 try:
-                    if process_next_job(settings.PUBLIC_BASE_URL, include_live_sms=True):
+                    if process_next_job(settings.PUBLIC_BASE_URL, include_live_sms=True, include_live_email=True):
                         continue
                 except OperationalError:
                     self.stderr.write("Pixel Post could not access SQLite. The worker will retry.")

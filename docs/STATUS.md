@@ -403,3 +403,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Published a one-image synthetic album through the normal publication path with automatic SMS enabled. The test queue was limited to the authorized verified, opted-in viewer. The automatic worker submitted it on its first attempt, and Textbelt reported carrier delivery.
 - Confirmed the album link requires sign-in over HTTPS. The synthetic JPEG stays in private hosted storage. The album has no telemetry.
 - Returned the test album to draft after delivery was confirmed. Verified that the owner can still open it and that the viewer can no longer access either the album or its photo. Automatic SMS remains enabled for future walks.
+
+## Pixel Post email sender setup
+
+- Pixel Post can send individual emails through Resend after the sender is verified and automatic email is enabled. Deliveries require a viewer to opt in and the owner to confirm the address in Manage viewers. Each email has a private album link, an unsubscribe link, and a resized cover when available. Existing outbox previews stay in preview.
+- Passed 78 gallery and device API tests and five hosted settings tests. Verified email selection, the automatic switch, provider response handling, repeat-send prevention, and unsubscribe with synthetic payloads and a mocked provider.
+- Verify `post.myhill.net` and configure a restricted Resend key before the authorized inbox test. Automatic email defaults to off. The test command checks configuration by default and requires an explicit send flag to submit a synthetic email. See [sender setup](HOSTING.md#verify-the-pixel-post-email-sender).

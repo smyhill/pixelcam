@@ -5,4 +5,7 @@
   {% endif %}
   <p>{{ email_intro }}</p>
   <p><a href="{{ album_url }}">{{ email_link_text }}</a></p>
+  {% if unsubscribe_url %}
+    <p><a href="{{ unsubscribe_url }}">Unsubscribe from Pixel Post emails</a></p>
+  {% endif %}
 </div>

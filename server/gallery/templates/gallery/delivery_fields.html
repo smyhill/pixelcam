@@ -1,8 +1,9 @@
 <fieldset class="delivery-options">
   <legend>Pixel Post delivery</legend>
-  <p>Choose email, text, both, or neither. Email delivery is in preview.</p>
+  <p>Choose email, text, both, or neither.</p>
   {{ delivery_form.non_field_errors }}
-  <label class="delivery-choice">{{ delivery_form.email_enabled }} Email</label>
+  <label class="delivery-choice">{{ delivery_form.email_enabled }} Email me when PixelCam publishes a walk album</label>
+  <p>Emails can include a cover photo that recipients can save or forward, plus a sign-in link. PixelCam verifies your address before sending. Unsubscribe from any email or turn off emails here.</p>
   {{ delivery_form.email.errors }}
   {{ delivery_form.email.label_tag }}
   {{ delivery_form.email }}

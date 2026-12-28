@@ -9,20 +9,24 @@ from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.sessions.models import Session
+from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.http import Http404, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import DeliveryPreferencesForm
 from .models import DeliveryPreferences, PixelPostDryRun, ViewerInvite
 from .outbox import cancel_pending_jobs, update_delivery_preferences, verify_delivery_phone
 from .permissions import is_owner
+from .pixel_post import EMAIL_OPT_OUT_SALT
 
 
 def invite_digest(token):
@@ -105,7 +109,8 @@ def manage_viewers(request):
         raise PermissionDenied
     viewers = active_viewers().select_related("deliverypreferences").only(
         "username", "deliverypreferences__phone", "deliverypreferences__phone_consented_at",
-        "deliverypreferences__phone_verified_at",
+        "deliverypreferences__phone_verified_at", "deliverypreferences__email",
+        "deliverypreferences__email_verified_at",
     ).order_by("username", "pk")
     invites = unused_viewer_invites().select_related("invited_by").only(
         "invited_by__username", "expires_at",
@@ -133,6 +138,72 @@ def verify_viewer_phone(request, account_id):
     else:
         messages.success(request, "Phone verified for future Pixel Post texts.")
     return redirect("manage_viewers")
+
+
+@never_cache
+@login_required
+@require_POST
+@transaction.atomic
+def verify_viewer_email(request, account_id):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    viewer = get_object_or_404(active_viewers().select_for_update(), pk=account_id)
+    preference = DeliveryPreferences.objects.select_for_update().filter(user=viewer).first()
+    if not preference or not preference.email:
+        messages.error(request, "The viewer needs to opt in to email first.")
+    elif request.POST.get("email") != preference.email:
+        messages.error(request, "The address changed. Confirm the current email before verifying it.")
+    else:
+        if not preference.email_verified_at:
+            preference.email_verified_at = timezone.now()
+            preference.save(update_fields=["email_verified_at"])
+        messages.success(request, "Address verified for future Pixel Post emails.")
+    return redirect("manage_viewers")
+
+
+def _email_subscription(token):
+    try:
+        if len(token) > 256:
+            raise ValueError
+        viewer, version = signing.loads(token, salt=EMAIL_OPT_OUT_SALT)
+        if type(viewer) is not int or not isinstance(version, str):
+            raise ValueError
+        verified_at = parse_datetime(version)
+        if not verified_at or timezone.is_naive(verified_at):
+            raise ValueError
+    except (signing.BadSignature, ValueError, TypeError) as error:
+        raise Http404 from error
+    return viewer, verified_at
+
+
+@transaction.atomic
+def _unsubscribe_email(viewer, verified_at):
+    changed = DeliveryPreferences.objects.filter(user_id=viewer, email_verified_at=verified_at).update(
+        email="", email_verified_at=None,
+    )
+    if changed:
+        cancel_pending_jobs(PixelPostDryRun.objects.filter(viewer_id=viewer, channel=PixelPostDryRun.Channel.EMAIL))
+
+
+@never_cache
+@require_http_methods(["GET", "HEAD", "POST"])
+def unsubscribe_pixel_post(request, token):
+    subscription = _email_subscription(token)
+    if request.method == "POST":
+        _unsubscribe_email(*subscription)
+    response = render(request, "gallery/unsubscribe_email.html", {"done": request.method == "POST"})
+    response["Referrer-Policy"] = "no-referrer"
+    return response
+
+
+@csrf_exempt
+@never_cache
+@require_POST
+def unsubscribe_pixel_post_one_click(request, token):
+    if request.POST.get("List-Unsubscribe") != "One-Click":
+        return HttpResponseBadRequest("Invalid unsubscribe request.")
+    _unsubscribe_email(*_email_subscription(token))
+    return HttpResponse(status=204)
 
 
 @never_cache

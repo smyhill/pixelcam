@@ -1,10 +1,13 @@
+from base64 import b64decode
 from datetime import timedelta
 from hashlib import sha256
-from io import StringIO
+from io import BytesIO, StringIO
+import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.error import HTTPError
 from urllib.parse import parse_qs
 from uuid import uuid4
 
@@ -21,6 +24,8 @@ from .outbox import (
     MAX_ATTEMPTS, RETRY_DELAYS, _claim_job, _finish_job, process_next_job, queue_owner_review,
     update_delivery_preferences,
 )
+from .pixel_post import COVER_ID, email_opt_out_token
+from .resend import EmailOutcomeUnknown, EmailRejected, send_email
 from .textbelt import SMSOutcomeUnknown, send_text
 
 
@@ -63,7 +68,8 @@ class PixelPostOutboxTests(TestCase):
         self.assertContains(self.client.get(self.preview), f'href="{history}"', count=2)
         queued = self.client.get(history)
         self.assertContains(queued, 'data-status="queued"', count=3)
-        self.assertContains(queued, "Live sending is paused")
+        self.assertContains(queued, "Email runs in preview.")
+        self.assertContains(queued, "Texts run in preview.")
         self.assertContains(queued, "Synthetic draft walk")
         self.assertContains(queued, "Owner review SMS")
         self.assertContains(queued, "Viewer SMS")
@@ -90,6 +96,151 @@ class PixelPostOutboxTests(TestCase):
             self.assertEqual(uncertain.attempts, 1)
             send.assert_not_called()
         self.assertEqual(mail.outbox, [])
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=False, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid")
+    def test_verified_viewer_email_stays_preview_when_automatic_email_is_off(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid")
+        verify = reverse("verify_viewer_email", args=[viewer.pk])
+        self.client.post(verify, {"email": "viewer@example.invalid"})
+        self.assertIsNotNone(DeliveryPreferences.objects.get(user=viewer).email_verified_at)
+        self.client.post(self.publication, {"action": "publish"})
+        job = PixelPostDryRun.objects.get(viewer=viewer)
+        self.assertFalse(job.live_email)
+
+        with self.settings(PIXELCAM_EMAIL_ENABLED=True), patch("gallery.outbox.send_email") as send:
+            call_command("run_pixel_post_worker", once=True, stdout=StringIO())
+            send.assert_not_called()
+        job.refresh_from_db()
+        self.assertEqual(job.status, PixelPostDryRun.Status.COMPLETE)
+        self.assertIsNone(job.email_started_at)
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=True, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid")
+    def test_live_worker_requires_verification_and_sends_one_private_album_email(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid")
+        unverified = self.subscribe("unverified", email="unverified@example.invalid")
+        verify = reverse("verify_viewer_email", args=[viewer.pk])
+        visitor = Client()
+        visitor.force_login(viewer)
+        self.assertEqual(visitor.post(verify, {"email": "viewer@example.invalid"}).status_code, 403)
+        self.client.post(verify, {"email": "old@example.invalid"})
+        self.assertIsNone(DeliveryPreferences.objects.get(user=viewer).email_verified_at)
+        self.client.post(verify, {"email": "viewer@example.invalid"})
+        self.client.post(self.publication, {"action": "publish"})
+        self.assertFalse(PixelPostDryRun.objects.get(viewer=unverified).live_email)
+
+        provider_id = str(uuid4())
+        with patch("gallery.outbox.send_email", return_value=provider_id) as send:
+            self.client.post(self.run)
+            send.assert_not_called()
+            call_command("run_pixel_post_worker", once=True, stdout=StringIO())
+            call_command("run_pixel_post_worker", once=True, stdout=StringIO())
+            send.assert_called_once()
+        payload = json.loads(send.call_args.args[1])
+        self.assertEqual(payload["from"], "PixelCam <pixelcam@example.invalid>")
+        self.assertEqual(payload["to"], ["viewer@example.invalid"])
+        self.assertIn(reverse("album", args=[self.album.pk]), payload["text"])
+        self.assertEqual(payload["headers"]["List-Unsubscribe-Post"], "List-Unsubscribe=One-Click")
+        attachment, = payload["attachments"]
+        self.assertEqual(attachment["content_id"], COVER_ID)
+        with Image.open(BytesIO(b64decode(attachment["content"]))) as cover:
+            self.assertEqual(cover.size, (40, 30))
+            self.assertEqual(cover.format, "JPEG")
+        job = PixelPostDryRun.objects.get(viewer=viewer)
+        self.assertEqual(job.status, PixelPostDryRun.Status.EMAIL_ACCEPTED)
+        self.assertEqual(job.provider_id, provider_id)
+        self.assertIsNotNone(job.email_started_at)
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=True, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid", PIXELCAM_TEXTBELT_KEY="")
+    def test_email_unsubscribe_cancels_pending_job_and_old_link_cannot_revoke_new_opt_in(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid", phone="+12025550123")
+        verify = reverse("verify_viewer_email", args=[viewer.pk])
+        self.client.post(verify, {"email": "viewer@example.invalid"})
+        preference = DeliveryPreferences.objects.get(user=viewer)
+        token = email_opt_out_token(preference)
+        one_click = reverse("unsubscribe_pixel_post_one_click", args=[token])
+        self.client.post(self.publication, {"action": "publish"})
+
+        anonymous = Client(enforce_csrf_checks=True)
+        self.assertEqual(anonymous.get(reverse("unsubscribe_pixel_post", args=[token])).status_code, 200)
+        self.assertEqual(anonymous.get(one_click).status_code, 405)
+        self.assertEqual(anonymous.post(one_click, {}).status_code, 400)
+        preference.refresh_from_db()
+        self.assertEqual(preference.email, "viewer@example.invalid")
+        self.assertEqual(anonymous.post(one_click, {"List-Unsubscribe": "One-Click"}).status_code, 204)
+        preference.refresh_from_db()
+        self.assertEqual(preference.email, "")
+        self.assertEqual(preference.phone, "+12025550123")
+        self.assertIsNone(preference.email_verified_at)
+        self.assertEqual(PixelPostDryRun.objects.get(viewer=viewer, channel="email").status, "cancelled")
+        self.assertEqual(PixelPostDryRun.objects.get(viewer=viewer, channel="text").status, "queued")
+        update_delivery_preferences(viewer, {"email": "new@example.invalid", "phone": preference.phone})
+        self.client.post(verify, {"email": "new@example.invalid"})
+        self.assertEqual(anonymous.post(one_click, {"List-Unsubscribe": "One-Click"}).status_code, 204)
+        preference.refresh_from_db()
+        self.assertEqual(preference.email, "new@example.invalid")
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=True, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid")
+    def test_ambiguous_email_is_never_resent(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid")
+        self.client.post(reverse("verify_viewer_email", args=[viewer.pk]), {"email": "viewer@example.invalid"})
+        self.client.post(self.publication, {"action": "publish"})
+
+        with patch("gallery.outbox.send_email", side_effect=EmailOutcomeUnknown) as send:
+            call_command("run_pixel_post_worker", once=True, stdout=StringIO())
+            call_command("run_pixel_post_worker", once=True, stdout=StringIO())
+            send.assert_called_once()
+        job = PixelPostDryRun.objects.get(viewer=viewer)
+        self.assertEqual(job.status, PixelPostDryRun.Status.EMAIL_UNCERTAIN)
+        self.assertIsNotNone(job.email_started_at)
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=True, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid")
+    def test_switching_automatic_email_off_stops_an_already_queued_job(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid")
+        self.client.post(reverse("verify_viewer_email", args=[viewer.pk]), {"email": "viewer@example.invalid"})
+        self.client.post(self.publication, {"action": "publish"})
+
+        with self.settings(PIXELCAM_EMAIL_ENABLED=False), patch("gallery.outbox.send_email") as send:
+            call_command("run_pixel_post_worker", once=True, stdout=StringIO())
+            send.assert_not_called()
+        job = PixelPostDryRun.objects.get(viewer=viewer)
+        self.assertEqual(job.status, PixelPostDryRun.Status.CANCELLED)
+        self.assertIsNone(job.email_started_at)
+
+    def test_resend_adapter_validates_acceptance_and_distinguishes_provider_errors(self):
+        with patch("gallery.resend.build_opener") as opener:
+            request = opener.return_value.open
+            provider_id = str(uuid4())
+            request.return_value.__enter__.return_value = BytesIO(json.dumps({"id": provider_id}).encode())
+            self.assertEqual(send_email("mock-key", b"{}", idempotency_key="synthetic/1"), provider_id)
+            sent = request.call_args.args[0]
+            self.assertEqual(sent.full_url, "https://api.resend.com/emails")
+            self.assertEqual(sent.get_method(), "POST")
+            self.assertEqual(sent.get_header("Idempotency-key"), "synthetic/1")
+            for status, outcome in ((403, EmailRejected), (503, EmailOutcomeUnknown)):
+                with self.subTest(status=status):
+                    request.side_effect = HTTPError(sent.full_url, status, "synthetic error", {}, BytesIO())
+                    with self.assertRaises(outcome):
+                        send_email("mock-key", b"{}", idempotency_key="synthetic/1")
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=False, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid")
+    def test_sender_test_requires_explicit_send_and_uses_synthetic_content(self):
+        command = "send_pixel_post_test_email"
+        with patch(f"gallery.management.commands.{command}.send_email", return_value=str(uuid4())) as send:
+            call_command(command, stdout=StringIO())
+            send.assert_not_called()
+            call_command(command, "--send", "--to", "test@example.invalid", stdout=StringIO())
+            send.assert_called_once()
+        payload = json.loads(send.call_args.args[1])
+        self.assertEqual(payload["to"], ["test@example.invalid"])
+        self.assertEqual(payload["subject"], "PixelCam sender test")
+        self.assertEqual(len(payload["attachments"]), 1)
+        self.assertFalse(PixelPostDryRun.objects.exists())
 
     def test_delivery_history_requires_the_bound_owner(self):
         history = reverse("pixel_post_history")
