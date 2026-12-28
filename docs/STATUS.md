@@ -341,3 +341,4 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The header toggle shows **Close menu** while the menu is open. Outside pointer input dismisses the navigation or album share popover, including taps on plain page content. Escape returns keyboard focus to the toggle.
 - Verified background taps, pointer input without a click, the close toggle, and normal navigation and sharing in iPhone-sized WebKit. Verified outside clicks and Escape in desktop Chromium. Passed 57 gallery and device API tests and five hosted settings tests.
+- Deployed `a2745d0` to Render. Verified the new owner menu markup on the deployed service and the matching fingerprinted JavaScript and CSS over HTTPS. Automatic SMS remained off.
