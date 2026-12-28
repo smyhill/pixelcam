@@ -44,7 +44,7 @@ python3.12 -m venv .venv
 ./tools/gallery serve
 ```
 
-Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. Staff can optionally set a title on import or use **Rename album** on the album page. Reimporting keeps the existing album and its title. Non-staff users can see published albums after sign-in. Originals and downloads always require authorization. The admin can publish a draft from its album record.
+Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. On the album page, staff can rename the album, mark favorite photos, and choose the cover shown in the album list. **Publish album** gives signed-in viewers access to the album, photos, and available telemetry. **Return to draft** withdraws that access. Reimporting keeps the existing album and its edits.
 
 Run the gallery tests with `./tools/gallery test gallery`.
 

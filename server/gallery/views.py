@@ -2,10 +2,11 @@ import csv
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import AlbumTitleForm
 from .models import Album, Photo, SessionTelemetry
@@ -23,7 +24,7 @@ def visible_albums(user):
 def albums(request):
     return render(
         request, "gallery/albums.html",
-        {"albums": visible_albums(request.user).prefetch_related("photos")},
+        {"albums": visible_albums(request.user).select_related("cover_photo").prefetch_related("photos")},
     )
 
 
@@ -58,6 +59,42 @@ def album(request, album_id):
         "album": album, "title_form": title_form, "telemetry": telemetry,
         "has_telemetry": has_telemetry,
     })
+
+
+@never_cache
+@login_required
+@require_POST
+def album_publication(request, album_id):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    album = get_object_or_404(visible_albums(request.user), pk=album_id)
+    action = request.POST.get("action")
+    if action not in {"publish", "unpublish"}:
+        return HttpResponseBadRequest("Unknown publication action.")
+    album.published = action == "publish"
+    album.save(update_fields=["published"])
+    return redirect("album", album_id=album.pk)
+
+
+@never_cache
+@login_required
+@require_POST
+def photo_review(request, album_id, photo_id):
+    if not request.user.is_staff:
+        raise PermissionDenied
+    album = get_object_or_404(visible_albums(request.user), pk=album_id)
+    photo = get_object_or_404(album.photos, pk=photo_id)
+    action = request.POST.get("action")
+    if action == "cover":
+        album.cover_photo = photo
+        album.save(update_fields=["cover_photo"])
+    elif action in {"favorite", "unfavorite"}:
+        photo.is_favorite = action == "favorite"
+        photo.save(update_fields=["is_favorite"])
+    else:
+        return HttpResponseBadRequest("Unknown photo review action.")
+    album_url = reverse("album", args=[album.pk])
+    return redirect(f"{album_url}#photo-{photo.pk}")
 
 
 @never_cache

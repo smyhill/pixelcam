@@ -5,21 +5,35 @@
   <a class="back" href="{% url 'albums' %}">← Albums</a>
   <div class="album-heading">
     <h1>{{ album.title }}</h1>
-    {% if not album.published %}<span class="draft">Draft</span>{% endif %}
+    {% if title_form %}
+      <span class="draft">{% if album.published %}Published{% else %}Draft{% endif %}</span>
+    {% endif %}
   </div>
   <p class="album-meta">{{ album.photos.count }} photo{{ album.photos.count|pluralize }} · {{ album.duration_seconds|floatformat:1 }} seconds · Capture date unavailable</p>
   {% if title_form %}
-    <details class="rename-album"{% if title_form.errors %} open{% endif %}>
-      <summary>Rename album</summary>
-      <form method="post">
+    <div class="album-review">
+      <form class="publication-form" method="post" action="{% url 'album_publication' album.pk %}">
         {% csrf_token %}
-        {{ title_form.non_field_errors }}
-        {{ title_form.title.errors }}
-        {{ title_form.title.label_tag }}
-        {{ title_form.title }}
-        <button class="primary" type="submit">Save title</button>
+        {% if album.published %}
+          <button class="secondary" type="submit" name="action" value="unpublish">Return to draft</button>
+        {% else %}
+          <button class="primary" type="submit" name="action" value="publish"
+                  aria-describedby="publish-help">Publish album</button>
+          <p id="publish-help">Share with signed-in viewers{% if has_telemetry %}, including heart-rate telemetry{% endif %}.</p>
+        {% endif %}
       </form>
-    </details>
+      <details class="rename-album"{% if title_form.errors %} open{% endif %}>
+        <summary>Rename album</summary>
+        <form method="post">
+          {% csrf_token %}
+          {{ title_form.non_field_errors }}
+          {{ title_form.title.errors }}
+          {{ title_form.title.label_tag }}
+          {{ title_form.title }}
+          <button class="primary" type="submit">Save title</button>
+        </form>
+      </details>
+    </div>
   {% endif %}
   {% if telemetry %}
     <section class="telemetry-card" aria-labelledby="telemetry-title">
@@ -48,14 +62,38 @@
   {% endif %}
   <div class="photo-grid">
   {% for photo in album.photos.all %}
-    <figure class="photo-card">
+    <figure class="photo-card" id="photo-{{ photo.pk }}">
       <a href="{% url 'photo' photo.pk %}">
         <img src="{% url 'photo' photo.pk %}" alt="View original photo at {{ photo.offset_seconds|floatformat:1 }} seconds"
              width="{{ photo.width }}" height="{{ photo.height }}" loading="lazy">
       </a>
       <figcaption>
-        <span>+{{ photo.offset_seconds|floatformat:1 }} s</span>
-        <a href="{% url 'download' photo.pk %}">Download</a>
+        <div class="photo-caption">
+          <span>+{{ photo.offset_seconds|floatformat:1 }} s</span>
+          <a href="{% url 'download' photo.pk %}">Download</a>
+        </div>
+        {% if title_form %}
+          <form class="photo-review" method="post" action="{% url 'photo_review' album.pk photo.pk %}">
+            {% csrf_token %}
+            <button class="secondary" type="submit" name="action"
+                    value="{% if photo.is_favorite %}unfavorite{% else %}favorite{% endif %}"
+                    aria-label="Favorite photo {{ forloop.counter }}"
+                    aria-pressed="{{ photo.is_favorite|yesno:'true,false' }}">
+              <span aria-hidden="true">{% if photo.is_favorite %}★{% else %}☆{% endif %}</span> Favorite
+            </button>
+            {% if photo.pk == album.cover_photo_id %}
+              <span class="photo-review-label">Cover photo</span>
+            {% else %}
+              <button class="secondary" type="submit" name="action" value="cover"
+                      aria-label="Set photo {{ forloop.counter }} as cover">Set as cover</button>
+            {% endif %}
+          </form>
+        {% elif photo.is_favorite or photo.pk == album.cover_photo_id %}
+          <div class="photo-review photo-review-label">
+            {% if photo.is_favorite %}<span>★ Favorite</span>{% endif %}
+            {% if photo.pk == album.cover_photo_id %}<span>Cover photo</span>{% endif %}
+          </div>
+        {% endif %}
       </figcaption>
     </figure>
   {% empty %}

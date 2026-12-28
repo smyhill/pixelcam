@@ -36,7 +36,7 @@
 
 - Pushed and verified the offline-session firmware commit `b093993` on public `origin/main`.
 - Started the Django 5.2 gallery on `127.0.0.1:8000` and imported the real completed four-photo session from the FAT32 card as an owner-visible draft. The second import found the existing album. All four originals and downloads served byte-for-byte matches to their microSD files after owner sign-in. Anonymous requests for the album, originals and downloads redirected to sign-in.
-- The SQLite database, originals and local credentials live under ignored `data/`. The interrupted session remains on the card. Favorites are pending.
+- The SQLite database, originals and local credentials live under ignored `data/`. The interrupted session remains on the card.
 
 ## Local device sync
 
@@ -127,3 +127,9 @@ port=/dev/cu.usbmodem5C930709901
 ```
 
 Send `c` for the first picture and `b` for the burst. Record serial output for camera ID, file sizes and timing. Send `u` before disconnecting the board and moving the card to the Mac reader. Decode and visually inspect the image locally.
+
+## Gallery review and publishing
+
+- Staff can mark favorites, choose the album card's cover, publish an album for signed-in viewers, and return an album to draft. Album, image, download, and telemetry access follow the same publication state.
+- Verified both staff and viewer flows on a private database copy using two local sessions, one with telemetry. Decoded the selected original images, checked stored hashes, and verified the published telemetry download. All 10 gallery and device API tests passed.
+- Migrated the live local SQLite database with existing publication states intact. Restarted the loopback gallery and LAN HTTPS device API. Photos and telemetry stayed off GitHub.

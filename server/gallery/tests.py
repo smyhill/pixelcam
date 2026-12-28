@@ -8,11 +8,11 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 from PIL import Image
 
-from .models import Album, Photo
+from .models import Album, Photo, SessionTelemetry
 
 
 class GalleryImportTests(TestCase):
@@ -21,7 +21,7 @@ class GalleryImportTests(TestCase):
         self.addCleanup(temporary.cleanup)
         parent = Path(temporary.name)
         self.private = parent / "private"
-        settings = self.settings(PRIVATE_PHOTOS=self.private)
+        settings = self.settings(PRIVATE_PHOTOS=self.private, PRIVATE_TELEMETRY=self.private)
         settings.enable()
         self.addCleanup(settings.disable)
         self.session_id = uuid4()
@@ -120,3 +120,93 @@ class GalleryImportTests(TestCase):
         Album.objects.filter(pk=self.session_id).update(published=True)
         self.client.force_login(member)
         self.assertContains(self.client.get(album), original)
+
+    def test_owner_can_review_photos_and_change_the_album_cover(self):
+        self.import_fixture()
+        first = Photo.objects.get()
+        second = Photo.objects.create(
+            id=uuid4(), album=first.album, event_id=first.event_id, offset_ms=100, burst_index=1,
+            width=40, height=30, byte_count=first.byte_count, sha256=first.sha256,
+        )
+        other_album = Album.objects.create(id=uuid4(), duration_ms=250)
+        album_url = reverse("album", args=[self.session_id])
+        index_url = reverse("albums")
+        review = reverse("photo_review", args=[self.session_id, second.pk])
+        first_file = reverse("photo", args=[first.pk])
+        second_file = reverse("photo", args=[second.pk])
+        owner = get_user_model().objects.create_user("owner", is_staff=True)
+        self.client.force_login(owner)
+
+        self.assertContains(self.client.get(index_url), first_file)
+        self.assertNotContains(self.client.get(index_url), second_file)
+        self.assertEqual(self.client.get(review).status_code, 405)
+        target = f"{album_url}#photo-{second.pk}"
+        for _ in range(2):
+            self.assertRedirects(self.client.post(review, {"action": "favorite"}), target)
+        second.refresh_from_db()
+        self.assertTrue(second.is_favorite)
+        self.assertContains(self.client.get(album_url), 'aria-pressed="true"', count=1)
+        self.assertRedirects(self.client.post(review, {"action": "cover"}), target)
+        self.assertContains(self.client.get(index_url), second_file)
+        self.assertNotContains(self.client.get(index_url), first_file)
+        self.assertContains(self.client.get(album_url), "Cover photo", count=1)
+
+        wrong_album = reverse("photo_review", args=[other_album.pk, second.pk])
+        self.assertEqual(self.client.post(wrong_album, {"action": "cover"}).status_code, 404)
+        other_album.refresh_from_db()
+        self.assertIsNone(other_album.cover_photo_id)
+        self.assertRedirects(self.client.post(review, {"action": "unfavorite"}), target)
+        second.refresh_from_db()
+        self.assertFalse(second.is_favorite)
+        second.delete()
+        self.assertContains(self.client.get(index_url), first_file)
+
+    def test_publish_and_return_to_draft_control_viewer_access(self):
+        self.import_fixture()
+        photo = Photo.objects.get()
+        telemetry = SessionTelemetry(album=photo.album, row_count=1, last_offset_ms=100, sha256="0" * 64)
+        telemetry.file_path.write_bytes(b"simulated\n")
+        telemetry.save()
+
+        users = get_user_model().objects
+        owner = users.create_user("owner", is_staff=True)
+        member = users.create_user("family")
+        album = reverse("album", args=[photo.album_id])
+        original = reverse("photo", args=[photo.pk])
+        telemetry = reverse("telemetry", args=[photo.album_id])
+        publish = reverse("album_publication", args=[photo.album_id])
+        review = reverse("photo_review", args=[photo.album_id, photo.pk])
+        viewer = Client()
+        viewer.force_login(member)
+        for url in (album, original, telemetry):
+            self.assertEqual(viewer.get(url).status_code, 404)
+        self.assertEqual(viewer.post(publish, {"action": "publish"}).status_code, 403)
+
+        self.client.force_login(owner)
+        self.assertContains(self.client.get(album), "Publish album")
+        self.assertEqual(self.client.get(publish).status_code, 405)
+        self.assertEqual(self.client.post(publish, {"action": "other"}).status_code, 400)
+        staging = Album.objects.create(id=uuid4(), duration_ms=0, ready=False)
+        staging_url = reverse("album_publication", args=[staging.pk])
+        self.assertEqual(self.client.post(staging_url, {"action": "publish"}).status_code, 404)
+        protected = Client(enforce_csrf_checks=True)
+        protected.force_login(owner)
+        for url in (publish, review):
+            self.assertEqual(protected.post(url, {"action": "publish"}).status_code, 403)
+        self.assertRedirects(self.client.post(publish, {"action": "publish"}), album)
+        self.assertContains(self.client.get(album), "Return to draft")
+        self.assertNotContains(viewer.get(album), "Return to draft")
+        self.assertNotContains(viewer.get(album), "Set as cover")
+        self.assertEqual(viewer.post(review, {"action": "favorite"}).status_code, 403)
+        self.assertEqual(viewer.post(publish, {"action": "unpublish"}).status_code, 403)
+        anonymous = Client()
+        for url in (album, original, telemetry):
+            self.assertRedirects(anonymous.get(url), f"/accounts/login/?next={url}")
+        for url in (original, telemetry):
+            with closing(viewer.get(url)) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("no-store", response["Cache-Control"])
+
+        self.assertRedirects(self.client.post(publish, {"action": "unpublish"}), album)
+        for url in (album, original, telemetry):
+            self.assertEqual(viewer.get(url).status_code, 404)

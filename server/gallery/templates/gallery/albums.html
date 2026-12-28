@@ -4,10 +4,10 @@
   <h1>Albums</h1>
   <div class="album-grid">
   {% for album in albums %}
-    {% with first=album.photos.all.0 %}
+    {% with cover=album.display_cover %}
       <a class="album-card" href="{% url 'album' album.pk %}">
-        {% if first %}
-          <img src="{% url 'photo' first.pk %}" alt="" width="{{ first.width }}" height="{{ first.height }}">
+        {% if cover %}
+          <img src="{% url 'photo' cover.pk %}" alt="" width="{{ cover.width }}" height="{{ cover.height }}">
         {% endif %}
         <div class="card-body">
           <h2>{{ album.title }}</h2>

@@ -9,6 +9,8 @@ class Album(models.Model):
     imported_at = models.DateTimeField(auto_now_add=True)
     published = models.BooleanField(default=False)
     ready = models.BooleanField(default=True)
+    cover_photo = models.ForeignKey("Photo", on_delete=models.SET_NULL, null=True, blank=True,
+                                    related_name="+", editable=False)
 
     class Meta:
         ordering = ["-imported_at", "id"]
@@ -24,6 +26,12 @@ class Album(models.Model):
     def duration_seconds(self):
         return self.duration_ms / 1000
 
+    @property
+    def display_cover(self):
+        if self.cover_photo and self.cover_photo.album_id == self.pk:
+            return self.cover_photo
+        return self.photos.all().first()
+
 
 class Photo(models.Model):
     id = models.UUIDField(primary_key=True, editable=False)
@@ -36,6 +44,7 @@ class Photo(models.Model):
     byte_count = models.PositiveIntegerField()
     sha256 = models.CharField(max_length=64)
     device_metadata = models.JSONField(null=True)
+    is_favorite = models.BooleanField(default=False)
 
     class Meta:
         ordering = ["offset_ms", "burst_index", "id"]
