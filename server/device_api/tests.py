@@ -1,3 +1,4 @@
+from contextlib import closing
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -13,7 +14,8 @@ from django.test import TestCase
 from django.urls import reverse
 from PIL import Image
 
-from gallery.models import Album, Photo
+from gallery.models import Album, Photo, SessionTelemetry
+from gallery.telemetry import COLUMNS
 
 from .models import Device
 
@@ -23,7 +25,10 @@ class DeviceApiTests(TestCase):
         cache.clear()
         temporary = TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        settings = self.settings(PRIVATE_PHOTOS=Path(temporary.name) / "photos")
+        settings = self.settings(
+            PRIVATE_PHOTOS=Path(temporary.name) / "photos",
+            PRIVATE_TELEMETRY=Path(temporary.name) / "telemetry",
+        )
         settings.enable()
         self.addCleanup(settings.disable)
         self.owner_token = self.token_for("Freenove")
@@ -133,3 +138,44 @@ class DeviceApiTests(TestCase):
         self.assertFalse(photo.album.published)
         self.assertIsNone(photo.device_metadata["heart_rate_bpm"])
         self.assertEqual(photo.device_metadata["simulated_heart_rate_bpm"], 105)
+
+    def test_telemetry_upload_is_validated_and_gated_with_the_album(self):
+        self.assertEqual(self.register().status_code, 201)
+        self.assertEqual(self.upload().status_code, 201)
+        raw = (",".join(COLUMNS) + "\n"
+               "10,simulated,sample,,75,yes,,0,1,0\n"
+               "20,simulated,gap,,,no,,1000,0,0\n"
+               "35,simulated,sample,,109,yes,,2000,1,1\n").encode()
+        digest = sha256(raw).hexdigest()
+        manifest = {**self.manifest, "telemetry_expected": True,
+                    "heart_rate_telemetry": {"row_count": 3, "sha256": digest}}
+        path = f"/api/v1/sessions/{self.session_id}/telemetry/"
+
+        def put(content, *, token=None):
+            return self.client.put(path, content, content_type="text/csv", secure=True, headers={
+                "Authorization": f"Bearer {token or self.owner_token}",
+                "X-Content-SHA256": sha256(content).hexdigest(),
+            })
+
+        self.assertEqual(self.post_json(self.complete_path, manifest).json()["error"], "telemetry_missing")
+        self.assertEqual(put(raw, token=self.other_token).status_code, 404)
+        self.assertEqual(put(raw.replace(b"sample,,75", b"sample,75,75")).json()["error"], "invalid_telemetry")
+        self.assertEqual(put(raw).status_code, 201)
+        self.assertEqual(put(raw).status_code, 200)
+        self.assertEqual(put(raw.replace(b",109,", b",110,")).status_code, 409)
+        self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 409)
+        self.assertEqual(self.post_json(self.complete_path, manifest).status_code, 200)
+        self.assertEqual(self.post_json(self.complete_path, manifest).status_code, 200)
+        self.assertEqual(put(raw).status_code, 200)
+        self.assertEqual(SessionTelemetry.objects.get().file_path.read_bytes(), raw)
+
+        download = reverse("telemetry", args=[self.session_id])
+        self.assertRedirects(self.client.get(download), f"/accounts/login/?next={download}")
+        self.client.force_login(get_user_model().objects.create_user("family"))
+        self.assertEqual(self.client.get(download).status_code, 404)
+        self.client.force_login(get_user_model().objects.create_user("owner", is_staff=True))
+        self.assertContains(self.client.get(reverse("album", args=[self.session_id])), "Simulated heart rate")
+        with closing(self.client.get(download)) as response:
+            self.assertEqual(response.status_code, 200)
+            self.assertIn("no-store", response["Cache-Control"])
+            self.assertEqual(b"".join(response.streaming_content), raw)

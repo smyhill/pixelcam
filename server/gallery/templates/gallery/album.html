@@ -1,4 +1,5 @@
 {% extends 'gallery/base.html' %}
+{% load static %}
 {% block title %}{{ album.title }} · PixelCam{% endblock %}
 {% block content %}
   <a class="back" href="{% url 'albums' %}">← Albums</a>
@@ -19,6 +20,31 @@
         <button class="primary" type="submit">Save title</button>
       </form>
     </details>
+  {% endif %}
+  {% if telemetry %}
+    <section class="telemetry-card" aria-labelledby="telemetry-title">
+      <div class="telemetry-heading">
+        <h2 id="telemetry-title">{% if telemetry.source == "simulated" %}Simulated heart rate{% else %}Heart rate{% endif %}</h2>
+        <a href="{% url 'telemetry' album.pk %}">Download CSV</a>
+      </div>
+      <p>{{ telemetry.row_count }} telemetry rows
+        {% if telemetry.minimum is not None %} · {{ telemetry.minimum }}–{{ telemetry.maximum }} BPM{% endif %}
+        · {{ telemetry.triggers }} burst trigger{{ telemetry.triggers|pluralize }}</p>
+      {% if telemetry.minimum is not None %}
+        <canvas id="telemetry-chart" class="telemetry-chart" role="img"
+                aria-label="Heart rate in BPM over {% if telemetry.source == 'simulated' %}simulated {% endif %}elapsed time"></canvas>
+        <div class="telemetry-caption">
+          <span>{% if telemetry.source == "simulated" %}Simulated{% else %}Session{% endif %} elapsed time (seconds)</span>
+          {% if telemetry.triggers %}<span><span class="trigger-key" aria-hidden="true"></span> Burst trigger</span>{% endif %}
+        </div>
+        {{ telemetry.points|json_script:"telemetry-points" }}
+        <script src="{% static 'gallery/telemetry.js' %}" defer></script>
+      {% else %}
+        <p>No usable readings were recorded.</p>
+      {% endif %}
+    </section>
+  {% elif has_telemetry %}
+    <p class="album-meta">Heart-rate telemetry is temporarily unavailable.</p>
   {% endif %}
   <div class="photo-grid">
   {% for photo in album.photos.all %}

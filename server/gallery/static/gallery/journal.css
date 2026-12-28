@@ -34,6 +34,24 @@ p { line-height: 1.55; }
 .rename-album summary { color: var(--accent); cursor: pointer; }
 .rename-album form { margin-top: .75rem; }
 .rename-album button { margin-top: .65rem; }
+.telemetry-card {
+  margin-bottom: 1.5rem;
+  padding: clamp(.85rem, 3vw, 1.25rem);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: .85rem;
+}
+.telemetry-heading, .telemetry-caption {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: .4rem 1rem;
+}
+.telemetry-card p { color: var(--muted); margin: .45rem 0; }
+.telemetry-chart { display: block; width: 100%; height: clamp(9rem, 25vw, 13rem); }
+.telemetry-caption { color: var(--muted); font-size: .85rem; }
+.trigger-key { display: inline-block; width: .6em; height: .6em; border-radius: 50%; background: #a34e25; }
 .draft {
   display: inline-block;
   padding: .2rem .65rem;

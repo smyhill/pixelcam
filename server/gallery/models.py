@@ -51,3 +51,14 @@ class Photo(models.Model):
     @property
     def offset_seconds(self):
         return self.offset_ms / 1000
+
+
+class SessionTelemetry(models.Model):
+    album = models.OneToOneField(Album, on_delete=models.CASCADE, primary_key=True, related_name="telemetry")
+    sha256 = models.CharField(max_length=64)
+    row_count = models.PositiveIntegerField()
+    last_offset_ms = models.PositiveBigIntegerField()
+
+    @property
+    def file_path(self):
+        return settings.PRIVATE_TELEMETRY / f"{self.pk}.csv"

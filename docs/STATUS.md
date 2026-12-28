@@ -72,9 +72,15 @@
 ## On-card heart-rate telemetry
 
 - Pushed `92e00e6` to `origin/main`, then built and flashed the telemetry firmware without warnings.
-- The Freenove appends session telemetry to `heart-rate.csv` on microSD. Simulated rows separate virtual time and BPM from measured values. The live-mode code records notice age and missing-signal gaps. The local manifest references the file and the completed row count. Photo sync leaves telemetry on microSD.
+- The Freenove appends session telemetry to `heart-rate.csv` on microSD. Simulated rows separate virtual time and BPM from measured values. The live-mode code records notice age and missing-signal gaps. The local manifest references the file and the completed row count.
 - Accelerated bench replay wrote and read back 54 simulated rows and one three-photo burst. The final simulated input was recorded 3.299 seconds after the board session began. All measured BPM fields were empty. No photo upload was needed for this test.
 - After a board reset, the completed CSV read back byte-for-byte over USB. A second session reset before finalization retained its sample and gap. The verified local CSV is under ignored `data/heart-rate/`. Real H10 telemetry remains pending delivery.
+
+## Telemetry sync and gallery
+
+- Pushed `690aaaf` to `origin/main`. Added authenticated HTTPS telemetry upload, digest and row-count validation, and completion checks. The gallery displays a heart-rate chart and offers an authorized CSV download for complete sessions.
+- Replayed a 3.088-second Freenove bench session. Telemetry arrived on the first sync attempt. After transient Wi-Fi timeouts, repeating sync for the same session finished the three JPEG uploads and finalized one draft. The board CSV read over USB and the synced file matched byte-for-byte across all 54 simulated rows.
+- Verified the local draft showed three photos, 72–111 simulated BPM and one burst trigger. Automated tests cover rejected malformed telemetry, duplicate uploads, ownership, missing telemetry and draft download permissions. Photos and CSVs stayed in ignored local storage and on microSD.
 
 ### Next bench action
 

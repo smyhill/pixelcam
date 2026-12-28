@@ -16,6 +16,7 @@
 
 namespace {
 constexpr size_t kMaxJpegBytes = 3 * 1024 * 1024;
+constexpr size_t kMaxTelemetryBytes = 512 * 1024;
 constexpr uint32_t kNetworkWaitMs = 12000;
 constexpr time_t kEarliestValidClock = 1735689600;  // 2025-01-01 UTC.
 
@@ -62,8 +63,8 @@ bool readJson(const String &path, JsonDocument &document) {
   return file && !deserializeJson(document, file);
 }
 
-bool post(const String &path, const String &contentType, uint8_t *data, size_t size,
-          const char *expectedStatus) {
+bool request(const char *method, const String &path, const String &contentType,
+             uint8_t *data, size_t size, const char *expectedStatus, const char *digest = nullptr) {
   for (uint8_t attempt = 0; attempt < 2; ++attempt) {
     WiFiClientSecure client;
     client.setCACert(kSyncCertificate);
@@ -76,7 +77,10 @@ bool post(const String &path, const String &contentType, uint8_t *data, size_t s
     }
     http.addHeader("Authorization", String("Bearer ") + kSyncToken);
     http.addHeader("Content-Type", contentType);
-    const int status = http.POST(data, size);
+    if (digest) {
+      http.addHeader("X-Content-SHA256", digest);
+    }
+    const int status = http.sendRequest(method, data, size);
     String response;
     if (status == 200 || status == 201) {
       response = http.getString();
@@ -100,9 +104,20 @@ bool post(const String &path, const String &contentType, uint8_t *data, size_t s
 bool postJson(const String &path, const JsonDocument &doc, const char *expectedStatus) {
   String payload;
   serializeJson(doc, payload);
-  return post(path, "application/json",
-              reinterpret_cast<uint8_t *>(payload.begin()),
-              payload.length(), expectedStatus);
+  return request("POST", path, "application/json",
+                 reinterpret_cast<uint8_t *>(payload.begin()),
+                 payload.length(), expectedStatus);
+}
+
+bool sha256Hex(const uint8_t *data, size_t size, char (&digest)[65]) {
+  uint8_t bytes[32];
+  if (mbedtls_sha256(data, size, bytes, 0) != 0) {
+    return false;
+  }
+  for (size_t index = 0; index < sizeof(bytes); ++index) {
+    snprintf(digest + index * 2, 3, "%02x", bytes[index]);
+  }
+  return true;
 }
 
 bool uploadPhoto(const String &folder, const char *id) {
@@ -128,13 +143,9 @@ bool uploadPhoto(const String &folder, const char *id) {
   }
   file.close();
 
-  uint8_t digestBytes[32];
-  if (mbedtls_sha256(jpeg.get(), jpegSize, digestBytes, 0) != 0) {
-    return false;
-  }
   char digest[65];
-  for (size_t index = 0; index < sizeof(digestBytes); ++index) {
-    snprintf(digest + index * 2, 3, "%02x", digestBytes[index]);
+  if (!sha256Hex(jpeg.get(), jpegSize, digest)) {
+    return false;
   }
   metadata["sha256"] = digest;
 
@@ -158,11 +169,36 @@ bool uploadPhoto(const String &folder, const char *id) {
   memcpy(body.get() + header.length(), jpeg.get(), jpegSize);
   memcpy(body.get() + header.length() + jpegSize, footer.c_str(), footer.length());
   jpeg.reset();
-  return post("/api/v1/captures/", String("multipart/form-data; boundary=") + boundary,
-              body.get(), length, "stored");
+  return request("POST", "/api/v1/captures/", String("multipart/form-data; boundary=") + boundary,
+                 body.get(), length, "stored");
 }
 
-bool transferSession(const String &folder, const char *id, const JsonDocument &manifest) {
+bool uploadTelemetry(const String &folder, const String &sessionPath, JsonDocument &manifest) {
+  JsonObject telemetry = manifest["heart_rate_telemetry"].as<JsonObject>();
+  if (!telemetry || telemetry["file"] != "heart-rate.csv" ||
+      !telemetry["row_count"].is<unsigned long>() || telemetry["row_count"].as<unsigned long>() == 0) {
+    return false;
+  }
+  File file = SD_MMC.open(folder + "/heart-rate.csv", FILE_READ);
+  if (!file || !file.size() || file.size() > kMaxTelemetryBytes) {
+    return false;
+  }
+  const size_t length = file.size();
+  std::unique_ptr<uint8_t, decltype(&free)> body(static_cast<uint8_t *>(ps_malloc(length)), free);
+  char digest[65];
+  if (!body || file.read(body.get(), length) != length || !sha256Hex(body.get(), length, digest)) {
+    return false;
+  }
+  file.close();
+  if (!request("PUT", sessionPath + "/telemetry/", "text/csv", body.get(), length, "stored", digest)) {
+    return false;
+  }
+  telemetry["sha256"] = String(digest);
+  manifest["telemetry_expected"] = true;
+  return true;
+}
+
+bool transferSession(const String &folder, const char *id, JsonDocument &manifest) {
   JsonDocument registration;
   registration["session_id"] = id;
   registration["started_at"] = manifest["started_at"];
@@ -170,12 +206,17 @@ bool transferSession(const String &folder, const char *id, const JsonDocument &m
   if (!postJson("/api/v1/sessions/", registration, "registered")) {
     return false;
   }
+  const String sessionPath = String("/api/v1/sessions/") + id;
+  if (!manifest["heart_rate_telemetry"].isNull() && !uploadTelemetry(folder, sessionPath, manifest)) {
+    Serial.println("ERROR could not sync the session telemetry");
+    return false;
+  }
   for (JsonVariantConst photo : manifest["expected_photo_ids"].as<JsonArrayConst>()) {
     if (!uploadPhoto(folder, photo.as<const char *>())) {
       return false;
     }
   }
-  return postJson(String("/api/v1/sessions/") + id + "/complete/", manifest, "complete");
+  return postJson(sessionPath + "/complete/", manifest, "complete");
 }
 }  // namespace
 

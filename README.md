@@ -69,7 +69,7 @@ printf 'https://%s:8443\n' "$lan_ip" > data/device-tls/origin
 
 Run `.venv/bin/python tools/configure-sync` in Terminal to supply Wi-Fi credentials locally, then build and flash. The generated firmware header and the credentials under `data/` are ignored by Git. If the Mac's IP changes, update the certificate and origin, then rebuild the device configuration.
 
-Record a session with `s`, `c` or `b`, and `e`. Send `y` followed by Enter to sync the last session ended since boot, or `y <session-id>` to select an older completed session. The originals stay on microSD. The gallery shows a draft only after the API verifies the entire manifest. A retry uses the same IDs.
+Record a session with `s`, `c` or `b`, and `e`. Send `y` followed by Enter to sync the last session ended since boot, or `y <session-id>` to select an older completed session. The originals stay on microSD. The board uploads any heart-rate CSV over HTTPS before asking the API to finalize the session. The gallery shows a draft only after the API verifies the entire manifest, including the telemetry digest and row count when present. A retry uses the same IDs and file digests.
 
 To run the synthetic HTTPS smoke test, create a separate simulator device and pass the trusted certificate to the client.
 
@@ -114,7 +114,7 @@ The replay repeats valid readings to warm up the rolling baseline, injects a ris
 
 The board appends heart-rate rows to `/pixelcam/sessions/<session-id>/heart-rate.csv` on microSD. The CSV records the board's elapsed time, sample source, BPM, contact, usability and whether a sample triggered a burst. Replay rows carry a separate simulated clock and simulated BPM. Live sessions record notification age and periodic gaps during missing or unusable readings. A completed manifest lists the CSV and row count. An interrupted session retains its readable rows, with the final count left unknown.
 
-Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Telemetry currently stays on the card during photo sync.
+Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Use `--sync` to also send it to the local gallery, where the album shows a heart-rate chart and an authenticated CSV download. Simulated sessions use the virtual clock for the chart and label it separately from the photo capture offsets. Synced CSVs are private files under ignored `data/telemetry/`.
 
 ### Direct Polar H10 connection
 

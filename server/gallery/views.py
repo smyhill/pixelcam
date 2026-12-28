@@ -1,3 +1,5 @@
+import csv
+
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import FileResponse, Http404
@@ -6,7 +8,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import AlbumTitleForm
-from .models import Album, Photo
+from .models import Album, Photo, SessionTelemetry
+from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
 
 
 def visible_albums(user):
@@ -29,7 +32,8 @@ def albums(request):
 @require_http_methods(["GET", "HEAD", "POST"])
 def album(request, album_id):
     album = get_object_or_404(
-        visible_albums(request.user).prefetch_related("photos"), pk=album_id
+        visible_albums(request.user).select_related("telemetry").prefetch_related("photos"),
+        pk=album_id,
     )
     title_form = None
     if request.method == "POST":
@@ -42,7 +46,18 @@ def album(request, album_id):
             return redirect("album", album_id=album.pk)
     elif request.user.is_staff:
         title_form = AlbumTitleForm(instance=album)
-    return render(request, "gallery/album.html", {"album": album, "title_form": title_form})
+    telemetry = None
+    has_telemetry = hasattr(album, "telemetry")
+    if has_telemetry:
+        try:
+            with album.telemetry.file_path.open("rb") as source:
+                telemetry = chart_data(*parse_telemetry(source.read(MAX_TELEMETRY_BYTES + 1)))
+        except (OSError, ValueError, csv.Error):
+            pass
+    return render(request, "gallery/album.html", {
+        "album": album, "title_form": title_form, "telemetry": telemetry,
+        "has_telemetry": has_telemetry,
+    })
 
 
 @never_cache
@@ -60,4 +75,19 @@ def photo_file(request, photo_id, download=False):
         raise Http404("Photo file unavailable") from error
     return FileResponse(
         image, content_type="image/jpeg", as_attachment=download, filename=photo.filename
+    )
+
+@never_cache
+@login_required
+@require_safe
+def telemetry_file(request, album_id):
+    telemetry = get_object_or_404(
+        SessionTelemetry, pk=album_id, album__in=visible_albums(request.user),
+    )
+    try:
+        source = telemetry.file_path.open("rb")
+    except FileNotFoundError as error:
+        raise Http404("Telemetry file unavailable") from error
+    return FileResponse(
+        source, content_type="text/csv", as_attachment=True, filename=f"{album_id}-heart-rate.csv"
     )

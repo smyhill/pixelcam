@@ -1,4 +1,5 @@
 from datetime import timezone as utc
+import csv
 from functools import wraps
 from hashlib import file_digest, sha256
 from hmac import compare_digest
@@ -17,8 +18,9 @@ from django.utils.dateparse import parse_datetime
 from django.views.decorators.csrf import csrf_exempt
 from PIL import Image
 
-from gallery.models import Album, Photo
+from gallery.models import Album, Photo, SessionTelemetry
 from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
+from gallery.telemetry import MAX_TELEMETRY_BYTES, MAX_TELEMETRY_ROWS, parse_telemetry
 
 from .models import Device, Transfer
 
@@ -57,7 +59,7 @@ def authenticate(request):
     raise ApiError("unauthorized", 401)
 
 
-def endpoint(content_type, limit):
+def endpoint(content_type, limit, *, method="POST"):
     def decorate(view):
         @csrf_exempt
         @wraps(view)
@@ -65,7 +67,7 @@ def endpoint(content_type, limit):
             try:
                 if not request.is_secure():
                     raise ApiError("https_required", 403)
-                if request.method != "POST":
+                if request.method != method:
                     raise ApiError("method_not_allowed", 405)
                 device = authenticate(request)
                 if request.content_type != content_type:
@@ -90,7 +92,7 @@ def endpoint(content_type, limit):
             if status == 401:
                 result["WWW-Authenticate"] = "Bearer"
             if status == 405:
-                result["Allow"] = "POST"
+                result["Allow"] = method
             return result
 
         return checked
@@ -214,7 +216,7 @@ def fingerprint(path):
         return None
 
 
-def store_photo(path, raw, digest):
+def store_file(path, raw, digest):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     existing = fingerprint(path)
     if existing is not None:
@@ -259,7 +261,7 @@ def capture(request, device):
         if existing:
             if existing.album_id != session_id or existing.device_metadata != metadata:
                 raise ApiError("photo_conflict", 409)
-            store_photo(existing.file_path, raw, digest)
+            store_file(existing.file_path, raw, digest)
             status = 200
         else:
             if transfer.completion is not None:
@@ -270,10 +272,42 @@ def capture(request, device):
                 width=width, height=height, byte_count=len(raw), sha256=digest,
                 device_metadata=metadata,
             )
-            store_photo(photo.file_path, raw, digest)
+            store_file(photo.file_path, raw, digest)
             photo.save(force_insert=True)
             status = 201
     return {"status": "stored", "photo_id": str(photo_id)}, status
+
+
+@endpoint("text/csv", MAX_TELEMETRY_BYTES, method="PUT")
+def upload_telemetry(request, device, session_id):
+    owned_transfer(device, session_id)
+    raw = request.body
+    digest = sha256(raw).hexdigest()
+    if request.headers.get("X-Content-SHA256") != digest:
+        raise ApiError("digest_mismatch", 400)
+    try:
+        _, readings = parse_telemetry(raw)
+    except (ValueError, csv.Error) as error:
+        raise ApiError("invalid_telemetry", 400) from error
+    with transaction.atomic():
+        transfer = owned_transfer(device, session_id)
+        telemetry = SessionTelemetry.objects.filter(pk=session_id).first()
+        if telemetry is not None and telemetry.sha256 != digest:
+            raise ApiError("telemetry_conflict", 409)
+        if transfer.completion is not None:
+            expected = transfer.completion.get("heart_rate_telemetry", {})
+            if expected.get("sha256") != digest or expected.get("row_count") != len(readings):
+                raise ApiError("session_finalized", 409)
+        created = telemetry is None
+        if created:
+            telemetry = SessionTelemetry(
+                album=transfer.album, sha256=digest, row_count=len(readings),
+                last_offset_ms=readings[-1].offset_ms,
+            )
+        store_file(telemetry.file_path, raw, digest)
+        if created:
+            telemetry.save(force_insert=True)
+    return {"status": "stored", "row_count": len(readings)}, 201 if created else 200
 
 
 @endpoint("application/json", JSON_LIMIT)
@@ -287,15 +321,23 @@ def complete_session(request, device, session_id):
     ids = {uuid_field(value) for value in values}
     if len(ids) != len(values) or len(ids) != integer(body["expected_photo_count"]):
         raise ValueError
-    if body["telemetry_expected"] is not False:
-        raise ApiError("telemetry_unsupported", 400)
+    telemetry_expected = body["telemetry_expected"]
+    if type(telemetry_expected) is not bool:
+        raise ValueError
     manifest = {
         "ended_at": ended_at.isoformat() if ended_at else None,
         "duration_ms": duration,
         "expected_photo_ids": sorted(str(value) for value in ids),
         "expected_photo_count": len(ids),
-        "telemetry_expected": False,
+        "telemetry_expected": telemetry_expected,
     }
+    if telemetry_expected:
+        metadata = body["heart_rate_telemetry"]
+        digest = metadata["sha256"]
+        count = integer(metadata["row_count"], MAX_TELEMETRY_ROWS)
+        if not count or not DIGEST_PATTERN.fullmatch(digest):
+            raise ValueError
+        manifest["heart_rate_telemetry"] = {"sha256": digest, "row_count": count}
     with transaction.atomic():
         transfer = owned_transfer(device, session_id)
         if transfer.completion is not None and transfer.completion != manifest:
@@ -316,6 +358,16 @@ def complete_session(request, device, session_id):
             )
         if any(photo.offset_ms > duration for photo in photos.values()):
             raise ValueError
+        telemetry = SessionTelemetry.objects.filter(pk=session_id).first()
+        if telemetry_expected:
+            if telemetry is None:
+                raise ApiError("telemetry_missing", 409)
+            if (telemetry.sha256 != digest or telemetry.row_count != count
+                    or telemetry.last_offset_ms > duration
+                    or fingerprint(telemetry.file_path) != digest):
+                raise ApiError("telemetry_manifest_conflict", 409)
+        elif telemetry is not None:
+            raise ApiError("telemetry_not_declared", 409)
         if transfer.completion is None:
             transfer.completion = manifest
             transfer.save(update_fields=["completion"])
