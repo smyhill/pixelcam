@@ -15,6 +15,7 @@
         <nav class="account-menu" aria-label="Account">
           {% if is_pixelcam_owner %}
             <a href="{% url 'sync_status' %}"{% if request.resolver_match.url_name == 'sync_status' %} aria-current="page"{% endif %}>Sync status</a>
+            <a href="{% url 'backups' %}"{% if request.resolver_match.url_name == 'backups' %} aria-current="page"{% endif %}>Backups</a>
             <a href="{% url 'invite_viewer' %}">Invite a viewer</a>
           {% endif %}
           <a href="{% url 'delivery_preferences' %}">Delivery preferences</a>

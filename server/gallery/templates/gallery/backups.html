@@ -1,0 +1,12 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Backups · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <h1>Backups</h1>
+  <p>Download the gallery database, original photos, and heart-rate telemetry. Keep this archive somewhere private. It includes drafts, hidden photos, and viewer contact details.</p>
+  {% if backup_failed %}<p role="alert">PixelCam couldn’t prepare a complete backup. Try again or check the gallery’s storage.</p>{% endif %}
+  <form method="post" action="{% url 'download_backup' %}">
+    {% csrf_token %}
+    <button class="primary" type="submit">Download backup</button>
+  </form>
+{% endblock %}

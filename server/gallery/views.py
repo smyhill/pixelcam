@@ -1,5 +1,6 @@
 import csv
 from datetime import timedelta
+import sqlite3
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
@@ -8,7 +9,7 @@ from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q
 from django.db.models.functions import Coalesce
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -18,6 +19,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from device_api.models import Device, Transfer
 
+from .backup import GalleryExport
 from .forms import AlbumTitleForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
@@ -96,6 +98,31 @@ def sync_status(request):
     page = Paginator(transfers, 25).get_page(request.GET.get("page"))
     return render(request, "gallery/sync_status.html", {
         "devices": devices, "transfers": page, "recent_upload_cutoff": timezone.now() - timedelta(minutes=5),
+    })
+
+
+@never_cache
+@login_required
+@require_safe
+def backups(request):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    return render(request, "gallery/backups.html")
+
+
+@never_cache
+@login_required
+@require_POST
+def download_backup(request):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    try:
+        export = GalleryExport(request.user.pk)
+    except (OSError, sqlite3.Error, ValueError):
+        return render(request, "gallery/backups.html", {"backup_failed": True}, status=503)
+    stamp = timezone.now().strftime("%Y%m%d-%H%M%SZ")
+    return StreamingHttpResponse(export, content_type="application/x-tar", headers={
+        "Content-Disposition": f'attachment; filename="pixelcam-backup-{stamp}.tar"',
     })
 
 

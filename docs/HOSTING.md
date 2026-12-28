@@ -30,8 +30,22 @@ In the Render service’s **Environment** settings, add `PIXELCAM_OWNER_USER_ID`
 
 - Verify an anonymous visitor is asked to sign in. A fixture viewer should see published albums and their media after sign-in. Owner drafts and controls should be unavailable to that viewer.
 - Verify ingest first with synthetic photos over HTTPS and a separate device credential. Once the custom domain is verified, configure the Freenove for it using an approved CA chain and test before relying on it on a walk. Keep credentials and data exports in private storage outside Git.
-- Before importing private media, make a separate backup and exercise a restore. Use the SQLite online backup API for `gallery.sqlite3`, then copy the associated `photos/` and `telemetry/` directories to the same private export. Restore to a separate data directory, start a service against that copy, and verify sign-in and image access before any live restore. Keep the hosted Django secret in Render so sessions and identity checks remain consistent.
+- Before importing private media, download an owner backup and exercise a restore on the Mac. Keep the archive in private storage outside Git.
 - Run `python server/manage.py check --deploy` in the hosted environment. HSTS is scoped to the gallery hostname. Login throttling uses account names so shared reverse-proxy addresses do not lock out unrelated accounts.
+
+### Back up and verify a restore
+
+Open **Backups** as the owner on `pixelcam.myhill.net` and select **Download backup**. The unencrypted tar contains a consistent SQLite snapshot, original photos and telemetry referenced by that snapshot, and the owner binding. It includes private viewer contact details. Active web sessions and the server's environment credentials are excluded. Store the archive in private or encrypted storage.
+
+On the Mac, restore into a new directory and open it on a separate loopback port. Run only the local gallery for the restore check.
+
+```sh
+./tools/gallery restore_backup ~/Downloads/pixelcam-backup-YYYYMMDD-HHMMSSZ.tar data/restored-gallery
+PIXELCAM_DATA_DIR=data/restored-gallery ./tools/gallery migrate
+PIXELCAM_DATA_DIR=data/restored-gallery ./tools/gallery runserver 127.0.0.1:8010 --noreload
+```
+
+Sign in at `http://127.0.0.1:8010/` with the same account credentials and check a draft, a published album, and its media. The restore validates database and file integrity before making the database available and requires a new directory. Render credentials and production data stay in place.
 
 ### Configure the Freenove for hosted sync
 

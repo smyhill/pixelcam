@@ -5,7 +5,7 @@ from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
 
-DATA_DIR = Path(__file__).resolve().parents[1] / "data"
+DATA_DIR = Path(os.environ.get("PIXELCAM_DATA_DIR", Path(__file__).resolve().parents[1] / "data")).resolve()
 PRIVATE_PHOTOS = DATA_DIR / "photos"
 PRIVATE_TELEMETRY = DATA_DIR / "telemetry"
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY")

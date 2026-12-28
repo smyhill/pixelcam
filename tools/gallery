@@ -2,13 +2,15 @@
 set -eu
 cd "$(dirname "$0")/.."
 umask 077
-mkdir -p data
+gallery_data_dir="${PIXELCAM_DATA_DIR:-data}"
+mkdir -p "$gallery_data_dir"
 if [ -z "${DJANGO_SECRET_KEY:-}" ]; then
-  DJANGO_SECRET_KEY="$(.venv/bin/python - <<'PY'
+  DJANGO_SECRET_KEY="$(.venv/bin/python - "$gallery_data_dir" <<'PY'
 from pathlib import Path
 from secrets import token_urlsafe
+from sys import argv
 
-key_file = Path("data/.django-secret")
+key_file = Path(argv[1]) / ".django-secret"
 try:
     with key_file.open("x", encoding="ascii") as output:
         output.write(token_urlsafe(48))
@@ -19,8 +21,8 @@ PY
 )"
   export DJANGO_SECRET_KEY
 fi
-if [ -z "${PIXELCAM_OWNER_USER_ID:-}" ] && [ -f data/.owner-user-id ]; then
-  PIXELCAM_OWNER_USER_ID="$(cat data/.owner-user-id)"
+if [ -z "${PIXELCAM_OWNER_USER_ID:-}" ] && [ -f "$gallery_data_dir/.owner-user-id" ]; then
+  PIXELCAM_OWNER_USER_ID="$(cat "$gallery_data_dir/.owner-user-id")"
   export PIXELCAM_OWNER_USER_ID
 fi
 if [ "${1:-}" = serve ]; then
