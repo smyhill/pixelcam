@@ -5,8 +5,9 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Prefetch
-from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest
+from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
@@ -32,6 +33,18 @@ def visible_albums(user):
 
 def visible_photos(photos, user):
     return photos if is_owner(user) else photos.filter(is_hidden=False)
+
+
+def album_photo_context(album, user, photos, *, favorites_only):
+    photos = list(photos)
+    hidden_count = sum(photo.is_hidden for photo in photos)
+    favorites = [photo for photo in photos if photo.is_favorite]
+    return {
+        "album": album, "photos": favorites if favorites_only else photos,
+        "visible_photo_count": len(photos) - hidden_count, "hidden_photo_count": hidden_count,
+        "favorites_only": favorites_only, "show_photo_filter": bool(favorites) or favorites_only,
+        "can_review_photos": user.is_staff, "can_change_visibility": is_owner(user) and not album.published,
+    }
 
 
 @never_cache
@@ -73,15 +86,10 @@ def album(request, album_id):
                 telemetry = chart_data(*parse_telemetry(source.read(MAX_TELEMETRY_BYTES + 1)))
         except (OSError, ValueError, csv.Error):
             pass
-    photos = list(album.photos.all())
-    hidden_count = sum(photo.is_hidden for photo in photos)
-    favorites = [photo for photo in photos if photo.is_favorite]
-    favorites_only = request.GET.get("photos") == "favorites"
     return render(request, "gallery/album.html", {
-        "album": album, "title_form": title_form, "telemetry": telemetry,
-        "has_telemetry": has_telemetry, "photos": favorites if favorites_only else photos,
-        "visible_photo_count": len(photos) - hidden_count, "hidden_photo_count": hidden_count,
-        "favorites_only": favorites_only, "show_photo_filter": bool(favorites) or favorites_only,
+        **album_photo_context(album, request.user, album.photos.all(),
+                              favorites_only=request.GET.get("photos") == "favorites"),
+        "title_form": title_form, "telemetry": telemetry, "has_telemetry": has_telemetry,
     })
 
 
@@ -131,8 +139,16 @@ def photo_review(request, album_id, photo_id):
             album.save(update_fields=["cover_photo"])
     else:
         return HttpResponseBadRequest("Unknown photo review action.")
+    favorites_only = request.POST.get("photos") == "favorites"
+    if request.headers.get("Accept") == "application/json":
+        context = album_photo_context(album, request.user, visible_photos(album.photos.all(), request.user),
+                                      favorites_only=favorites_only)
+        return JsonResponse({
+            "photos": render_to_string("gallery/album_photos.html", context, request=request),
+            "count": render_to_string("gallery/album_photo_count.html", context, request=request),
+        })
     album_url = reverse("album", args=[album.pk])
-    if request.POST.get("photos") == "favorites":
+    if favorites_only:
         album_url += "?photos=favorites"
         if action == "unfavorite":
             return redirect(f"{album_url}#album-photos")

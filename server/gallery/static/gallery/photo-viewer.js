@@ -3,72 +3,190 @@
 const photoViewer = document.getElementById("photo-viewer");
 
 if (typeof photoViewer?.showModal === "function") {
-  const links = Array.from(document.querySelectorAll(".photo-open"));
+  const gallery = document.getElementById("album-photos");
+  const photoCount = document.getElementById("album-photo-count");
   const stage = photoViewer.querySelector(".photo-viewer-stage");
-  const image = stage.querySelector("img");
+  const track = stage.querySelector(".photo-viewer-track");
   const position = photoViewer.querySelector(".photo-viewer-position");
   const previous = photoViewer.querySelector("[data-prev]");
   const next = photoViewer.querySelector("[data-next]");
   const download = photoViewer.querySelector("[data-download-photo]");
+  const reviewControls = photoViewer.querySelector("[data-viewer-review]");
+  const favorite = photoViewer.querySelector("[data-viewer-favorite]");
+  const visibility = photoViewer.querySelector("[data-viewer-visibility]");
+  const errorMessage = photoViewer.querySelector(".photo-viewer-error");
+  const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  const photoLinks = () => Array.from(gallery.querySelectorAll(".photo-open"));
+  const reviewForm = (link) => link.closest(".photo-card").querySelector(".photo-review");
+  let links = photoLinks();
   let index = 0;
-  let opener;
+  let openerUrl;
   let gesture;
+  let animation;
+  let saving = false;
 
-  function showPhoto(target) {
-    if (target < 0 || target >= links.length) return;
+  function updateControls() {
+    const locked = Boolean(animation) || saving;
+    previous.setAttribute("aria-disabled", String(locked || index === 0));
+    next.setAttribute("aria-disabled", String(locked || index === links.length - 1));
+    if (favorite) {
+      favorite.setAttribute("aria-disabled", String(locked));
+      visibility.setAttribute("aria-disabled", String(locked));
+    }
+  }
+
+  function renderPhoto(target) {
     index = target;
+    Array.from(track.children).forEach((image, slot) => {
+      const link = links[index + slot - 1];
+      image.setAttribute("aria-hidden", String(slot !== 1));
+      image.alt = slot === 1 ? link.querySelector("img").alt : "";
+      if (!link) image.removeAttribute("src");
+      else if (image.src !== link.href) image.src = link.href;
+    });
     const link = links[index];
-    image.alt = link.querySelector("img").alt;
-    image.src = link.href;
     download.href = link.dataset.download;
     const hidden = link.hasAttribute("data-hidden") ? " · Hidden from viewers" : "";
     position.textContent = `Photo ${index + 1} of ${links.length} · ${link.dataset.offset}${hidden}`;
-    previous.setAttribute("aria-disabled", String(index === 0));
-    next.setAttribute("aria-disabled", String(index === links.length - 1));
+    if (favorite) {
+      const form = reviewForm(link);
+      const hideButton = form?.querySelector("[data-visibility]");
+      reviewControls.hidden = !hideButton;
+      if (hideButton) {
+        favorite.value = form.querySelector("[data-favorite]").value;
+        const starred = favorite.value === "unfavorite";
+        favorite.setAttribute("aria-pressed", String(starred));
+        favorite.querySelector("[data-star]").textContent = starred ? "★" : "☆";
+        visibility.value = hideButton.value;
+        visibility.textContent = hideButton.textContent.trim();
+      }
+    }
+    updateControls();
   }
 
-  links.forEach((link, start) => {
-    link.addEventListener("click", (event) => {
-      if (event.defaultPrevented || event.button !== 0 ||
-          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      event.preventDefault();
-      opener = link;
-      showPhoto(start);
-      photoViewer.showModal();
-    });
+  function transformAt(offset) {
+    return `translateX(${offset - stage.clientWidth}px)`;
+  }
+
+  function slideTo(target, drag = 0) {
+    if (animation || saving) return;
+    if (target < 0 || target >= links.length) target = index;
+    const direction = Math.sign(target - index);
+    const finish = () => {
+      if (direction > 0) track.append(track.firstElementChild);
+      if (direction < 0) track.prepend(track.lastElementChild);
+      track.style.removeProperty("transform");
+      renderPhoto(target);
+    };
+    if (reducedMotion.matches || typeof track.animate !== "function" || (!direction && !drag)) {
+      finish();
+      return;
+    }
+    const transition = track.animate([
+      {transform: transformAt(drag)},
+      {transform: transformAt(-direction * stage.clientWidth)},
+    ], {duration: 240, easing: "cubic-bezier(.2, .7, .3, 1)", fill: "forwards"});
+    animation = transition;
+    updateControls();
+    transition.onfinish = () => {
+      animation = undefined;
+      finish();
+      transition.cancel();
+    };
+  }
+
+  async function reviewPhoto(button) {
+    if (animation || gesture || saving) return;
+    const form = reviewForm(links[index]);
+    const body = new FormData(form);
+    body.set("action", button.value);
+    saving = true;
+    errorMessage.hidden = true;
+    updateControls();
+    try {
+      const response = await fetch(form.getAttribute("action"), {
+        method: "POST", body, headers: {Accept: "application/json"},
+      });
+      if (!response.ok) throw new Error("Review could not be saved");
+      const result = await response.json();
+      const currentUrl = links[index].href;
+      gallery.innerHTML = result.photos;
+      photoCount.innerHTML = result.count;
+      links = photoLinks();
+      const current = links.findIndex((link) => link.href === currentUrl);
+      index = current >= 0 ? current : Math.max(0, Math.min(index, links.length - 1));
+      if (!links.length && photoViewer.open) photoViewer.close();
+      else if (photoViewer.open) renderPhoto(index);
+    } catch {
+      errorMessage.textContent = "Couldn’t save this change. Try again.";
+      errorMessage.hidden = false;
+    } finally {
+      saving = false;
+      updateControls();
+    }
+  }
+
+  gallery.addEventListener("click", (event) => {
+    const link = event.target.closest(".photo-open");
+    if (!link || event.defaultPrevented || event.button !== 0 ||
+        event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    openerUrl = link.href;
+    if (errorMessage && !saving) errorMessage.hidden = true;
+    renderPhoto(links.indexOf(link));
+    photoViewer.showModal();
   });
 
-  previous.addEventListener("click", () => showPhoto(index - 1));
-  next.addEventListener("click", () => showPhoto(index + 1));
+  if (favorite) {
+    favorite.addEventListener("click", () => reviewPhoto(favorite));
+    visibility.addEventListener("click", () => reviewPhoto(visibility));
+  }
+  previous.addEventListener("click", () => slideTo(index - 1));
+  next.addEventListener("click", () => slideTo(index + 1));
   photoViewer.querySelector("[data-close]").addEventListener("click", () => photoViewer.close());
   photoViewer.addEventListener("close", () => {
     gesture = undefined;
-    image.removeAttribute("src");
-    opener?.focus({preventScroll: true});
+    animation?.cancel();
+    animation = undefined;
+    track.style.removeProperty("transform");
+    for (const image of track.children) image.removeAttribute("src");
+    const returnLink = links.find((link) => link.href === openerUrl) ?? links[index] ?? gallery;
+    returnLink.focus({preventScroll: true});
   });
   photoViewer.addEventListener("keydown", (event) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
       event.preventDefault();
-      showPhoto(index + (event.key === "ArrowLeft" ? -1 : 1));
+      slideTo(index + (event.key === "ArrowLeft" ? -1 : 1));
     }
   });
 
   stage.addEventListener("pointerdown", (event) => {
-    if (!event.isPrimary || event.button !== 0) return;
-    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY};
+    if (animation || saving || !event.isPrimary || event.button !== 0) return;
+    gesture = {id: event.pointerId, x: event.clientX, y: event.clientY, offset: 0};
     stage.setPointerCapture(event.pointerId);
   });
+  stage.addEventListener("pointermove", (event) => {
+    if (gesture?.id !== event.pointerId) return;
+    const dx = event.clientX - gesture.x;
+    const dy = event.clientY - gesture.y;
+    const atEdge = (dx > 0 && index === 0) || (dx < 0 && index === links.length - 1);
+    gesture.offset = Math.abs(dx) > Math.abs(dy) ? (atEdge ? dx / 4 : dx) : 0;
+    track.style.transform = transformAt(gesture.offset);
+  });
   stage.addEventListener("pointercancel", (event) => {
-    if (gesture?.id === event.pointerId) gesture = undefined;
+    if (gesture?.id !== event.pointerId) return;
+    const {offset} = gesture;
+    gesture = undefined;
+    slideTo(index, offset);
   });
   stage.addEventListener("pointerup", (event) => {
     if (gesture?.id !== event.pointerId) return;
     const dx = event.clientX - gesture.x;
     const dy = event.clientY - gesture.y;
+    const {offset} = gesture;
     gesture = undefined;
-    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
-      showPhoto(index + (dx < 0 ? 1 : -1));
-    }
+    const swiped = Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4;
+    slideTo(swiped ? index - Math.sign(dx) : index, offset);
   });
 }

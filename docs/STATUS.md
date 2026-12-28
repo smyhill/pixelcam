@@ -217,3 +217,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Album photos open in a full-screen viewer with swipe or drag navigation, visible controls, keyboard arrows, and the current original download. Navigation follows the active All photos or Favorites filter. Owners see hidden-photo labels when reviewing a draft.
 - Tested at a phone-sized viewport with an isolated gallery, including horizontal gestures, keyboard navigation, download selection, close and focus behavior, Favorites, and a viewer session after publishing a synthetic draft. Verified the viewer skipped the hidden frame and its original URL returned 404.
 - Deployed `e0056f1` to Render with the photo visibility migration. At a phone-sized viewport on `pixelcam.myhill.net`, a temporary viewer opened a synthetic album photo and swiped to the next visible frame. The hidden original returned 404. Removed the synthetic album, photos, viewer, and test session after verification.
+
+## Draft review in the swipe viewer
+
+- The owner can favorite, hide, and restore a draft photo directly in the full-screen viewer. The grid and counts update as edits save. Removing the current favorite advances to a remaining favorite or returns to the empty Favorites view.
+- Photos follow a horizontal gesture and slide into place on release. Buttons and arrow keys use the same directional transition. Reduced-motion preferences skip the animation.
+- Tested in a phone-sized browser with synthetic photos, including both swipe directions, favorite and hide/restore actions, and removing photos from Favorites. The automated checks cover CSRF and existing owner/viewer permissions.

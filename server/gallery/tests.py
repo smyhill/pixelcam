@@ -255,7 +255,7 @@ class GalleryImportTests(TestCase):
             self.assertNotContains(member.get(album_url), str(hidden.pk))
             self.assertNotContains(member.get(f"{album_url}?photos=favorites"), str(hidden.pk))
             self.assertNotContains(member.get(reverse("albums")), str(hidden.pk))
-            self.assertContains(member.get(album_url), "1 photo ·")
+            self.assertContains(member.get(album_url), '<span id="album-photo-count">1 photo</span>', html=True)
             self.assertEqual(member.get(original).status_code, 404)
             self.assertEqual(member.get(download).status_code, 404)
             self.assertEqual(PixelPostDryRun.objects.get(channel="email").photo_id, visible.pk)
@@ -271,6 +271,40 @@ class GalleryImportTests(TestCase):
             self.assertTrue(hidden.is_favorite)
             self.assertRedirects(self.client.post(publish, {"action": "publish"}), album_url)
             self.assertContains(member.get(f"{album_url}?photos=favorites"), str(hidden.pk))
+
+    def test_viewer_review_returns_the_updated_gallery_with_existing_permissions(self):
+        self.import_fixture()
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        review = reverse("photo_review", args=[self.session_id, self.photo_id])
+        album_url = reverse("album", args=[self.session_id])
+        self.client.force_login(owner)
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            owner_page = self.client.get(album_url)
+            self.assertContains(owner_page, "data-viewer-favorite")
+            self.assertContains(owner_page, "data-viewer-visibility")
+            protected = Client(enforce_csrf_checks=True)
+            protected.force_login(owner)
+            protected.get(album_url)
+            headers = {"Accept": "application/json"}
+            self.assertEqual(protected.post(review, {"action": "favorite"}, headers=headers).status_code, 403)
+            headers["X-CSRFToken"] = protected.cookies["csrftoken"].value
+            favorited = protected.post(review, {"action": "favorite"}, headers=headers).json()
+            self.assertIn('value="unfavorite"', favorited["photos"])
+            hidden = protected.post(review, {"action": "hide"}, headers=headers).json()
+            self.assertIn('value="show"', hidden["photos"])
+            self.assertIn("0 photos · 1 hidden", hidden["count"])
+            removed = protected.post(review, {"action": "unfavorite", "photos": "favorites"}, headers=headers).json()
+            self.assertIn("This album has no favorites yet.", removed["photos"])
+            self.assertNotIn(str(self.photo_id), removed["photos"])
+
+            Album.objects.filter(pk=self.session_id).update(published=True)
+            self.assertNotContains(self.client.get(album_url), "data-viewer-favorite")
+            self.assertEqual(protected.post(review, {"action": "show"}, headers=headers).status_code, 400)
+            viewer = Client()
+            viewer.force_login(users.create_user("viewer"))
+            self.assertEqual(viewer.post(review, {"action": "favorite"}, headers=headers).status_code, 403)
 
     def test_publish_and_return_to_draft_control_viewer_access(self):
         self.import_fixture()
