@@ -48,12 +48,37 @@ def accessible_photos(user):
     return visible_photos(photos, user)
 
 
+def album_photo_groups(photos, *, favorites_only):
+    events = {}
+    for photo in photos:
+        events.setdefault(photo.event_id, []).append(photo)
+
+    groups = []
+    burst_number = 0
+    for frames in events.values():
+        is_burst = len(frames) > 1 or frames[0].burst_index > 0
+        if is_burst:
+            burst_number += 1
+        displayed = [photo for photo in frames if not favorites_only or photo.is_favorite]
+        if not displayed:
+            continue
+        if is_burst:
+            displayed.sort(key=lambda photo: (photo.burst_index, photo.offset_ms, photo.pk))
+            groups.append({"burst": burst_number, "photos": displayed})
+        elif groups and groups[-1]["burst"] is None:
+            groups[-1]["photos"].extend(displayed)
+        else:
+            groups.append({"burst": None, "photos": displayed})
+    return groups
+
+
 def album_photo_context(album, user, photos, *, favorites_only):
     photos = list(photos)
     hidden_count = sum(photo.is_hidden for photo in photos)
     favorites = [photo for photo in photos if photo.is_favorite]
     return {
         "album": album, "photos": favorites if favorites_only else photos,
+        "photo_groups": album_photo_groups(photos, favorites_only=favorites_only),
         "visible_photo_count": len(photos) - hidden_count, "hidden_photo_count": hidden_count,
         "favorites_only": favorites_only, "show_photo_filter": bool(favorites) or favorites_only,
         "can_review_photos": user.is_staff, "can_change_visibility": is_owner(user) and not album.published,
@@ -188,17 +213,16 @@ def album_publication(request, album_id):
 def photo_review(request, album_id, photo_id):
     if not request.user.is_staff:
         raise PermissionDenied
+    review_view = request.POST.get("view")
+    from_library = review_view == "library"
+    from_viewer = review_view in {"library", "viewer"}
+    if from_viewer and not is_owner(request.user):
+        raise PermissionDenied
     album = get_object_or_404(visible_albums(request.user).select_for_update(), pk=album_id)
+    if from_viewer and album.published:
+        return HttpResponseBadRequest("Return the album to draft to review it in the photo viewer.")
     photo = get_object_or_404(visible_photos(album.photos, request.user), pk=photo_id)
     action = request.POST.get("action")
-    from_library = request.POST.get("view") == "library"
-    if from_library:
-        if not is_owner(request.user):
-            raise PermissionDenied
-        if album.published:
-            return HttpResponseBadRequest("Return the album to draft to review it in Photos.")
-        if action not in {"favorite", "unfavorite", "hide", "show"}:
-            return HttpResponseBadRequest("Unknown Photos review action.")
     if action == "cover":
         if photo.is_hidden:
             return HttpResponseBadRequest("Show this photo before setting it as the cover.")
@@ -224,7 +248,8 @@ def photo_review(request, album_id, photo_id):
         if from_library:
             tile = render_to_string("gallery/photo_library_tile.html", {"photo": photo, "can_review_drafts": True},
                                     request=request)
-            return JsonResponse({"tile": tile})
+            cover_url = reverse("photo", args=[album.cover_photo_id]) if album.cover_photo_id else None
+            return JsonResponse({"tile": tile, "cover_url": cover_url})
         context = album_photo_context(album, request.user, visible_photos(album.photos.all(), request.user),
                                       favorites_only=favorites_only)
         return JsonResponse({

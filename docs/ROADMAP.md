@@ -2,7 +2,7 @@
 
 The next software work can use simulated walks and test accounts while the Polar H10 and live Textbelt delivery are pending.
 
-## 1. Faster draft review
+## 1. Faster draft review (implemented)
 
 Group photos by capture event so the owner can compare the frames from one burst. Add **Set as cover** to the draft swipe viewer alongside Favorite, Hide, and Restore. Keep all frames available in the draft until the owner makes a choice.
 

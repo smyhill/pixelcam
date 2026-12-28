@@ -16,6 +16,7 @@ if (typeof photoViewer?.showModal === "function") {
   const reviewControls = photoViewer.querySelector("[data-viewer-review]");
   const favorite = photoViewer.querySelector("[data-viewer-favorite]");
   const visibility = photoViewer.querySelector("[data-viewer-visibility]");
+  const cover = photoViewer.querySelector("[data-viewer-cover]");
   const errorMessage = photoViewer.querySelector(".photo-viewer-error");
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const photoLinks = () => Array.from(gallery.querySelectorAll(".photo-open"));
@@ -34,6 +35,7 @@ if (typeof photoViewer?.showModal === "function") {
     if (favorite) {
       favorite.setAttribute("aria-disabled", String(locked));
       visibility.setAttribute("aria-disabled", String(locked));
+      cover.setAttribute("aria-disabled", String(locked || links[index]?.hasAttribute("data-cover-photo") === true));
     }
   }
 
@@ -49,7 +51,9 @@ if (typeof photoViewer?.showModal === "function") {
     const link = links[index];
     download.href = link.dataset.download;
     const hidden = link.hasAttribute("data-hidden") ? " · Hidden from viewers" : "";
-    position.textContent = `Photo ${index + 1} of ${links.length} · ${link.dataset.offset}${hidden}`;
+    const burst = link.closest("[data-photo-burst]")?.dataset.photoBurst;
+    const burstLabel = burst ? `Burst ${burst} · ` : "";
+    position.textContent = `${burstLabel}Photo ${index + 1} of ${links.length} · ${link.dataset.offset}${hidden}`;
     if (!info.hidden) renderInfo();
     if (favorite) {
       const form = reviewForm(link);
@@ -62,6 +66,8 @@ if (typeof photoViewer?.showModal === "function") {
         favorite.querySelector("[data-star]").textContent = starred ? "★" : "☆";
         visibility.value = hideButton.value;
         visibility.textContent = hideButton.value === "show" ? "Restore photo" : "Hide photo";
+        cover.hidden = link.hasAttribute("data-hidden");
+        cover.textContent = link.hasAttribute("data-cover-photo") ? "Cover photo" : "Set as cover";
       }
     }
     updateControls();
@@ -106,11 +112,12 @@ if (typeof photoViewer?.showModal === "function") {
   }
 
   async function reviewPhoto(button) {
-    if (animation || gesture || saving) return;
+    if (gesture || button.getAttribute("aria-disabled") === "true") return;
     const reviewed = links[index];
     const form = reviewForm(reviewed);
     if (!form) return;
     const body = new FormData(form);
+    if (!body.has("view")) body.set("view", "viewer");
     body.set("action", button.value);
     saving = true;
     errorMessage.hidden = true;
@@ -126,6 +133,9 @@ if (typeof photoViewer?.showModal === "function") {
         const replacement = document.createElement("template");
         replacement.innerHTML = result.tile;
         reviewed.parentElement.replaceWith(replacement.content.firstElementChild);
+        for (const link of gallery.querySelectorAll(`[data-album-id="${reviewed.dataset.albumId}"]`)) {
+          link.toggleAttribute("data-cover-photo", link.getAttribute("href") === result.cover_url);
+        }
       } else {
         gallery.innerHTML = result.photos;
         photoCount.innerHTML = result.count;
@@ -162,6 +172,7 @@ if (typeof photoViewer?.showModal === "function") {
   if (favorite) {
     favorite.addEventListener("click", () => reviewPhoto(favorite));
     visibility.addEventListener("click", () => reviewPhoto(visibility));
+    cover.addEventListener("click", () => reviewPhoto(cover));
   }
   previous.addEventListener("click", () => slideTo(index - 1));
   next.addEventListener("click", () => slideTo(index + 1));

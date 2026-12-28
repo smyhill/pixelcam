@@ -448,7 +448,7 @@ class GalleryImportTests(TestCase):
                     page = self.client.get(library)
                     self.assertNotContains(page, "data-viewer-favorite")
                     self.assertNotContains(page, "data-viewer-visibility")
-                    for action in ("favorite", "hide", "show"):
+                    for action in ("favorite", "hide", "show", "cover"):
                         response = self.client.post(review, {"view": "library", "action": action}, headers=headers)
                         self.assertEqual(response.status_code, 403)
 
@@ -467,9 +467,13 @@ class GalleryImportTests(TestCase):
             self.assertIn('data-favorite value="unfavorite"', favorite["tile"])
             self.assertNotIn(str(first.pk), favorite["tile"])
             self.assertNotIn(str(others[1].pk), favorite["tile"])
+            cover = owner_client.post(review, {"view": "library", "action": "cover"}, headers=headers).json()
+            self.assertEqual(cover["cover_url"], reverse("photo", args=[others[0].pk]))
+            self.assertIn("data-cover-photo", cover["tile"])
             hidden = owner_client.post(review, {"view": "library", "action": "hide"}, headers=headers).json()
             self.assertIn('data-visibility value="show"', hidden["tile"])
             self.assertIn('library-visibility">Hidden', hidden["tile"])
+            self.assertIsNone(hidden["cover_url"])
             self.assertContains(owner_client.get(reverse("album", args=[other_draft.pk])), "Hidden from viewers")
             restored = owner_client.post(review, {"view": "library", "action": "show"}, headers=headers).json()
             self.assertIn('data-visibility value="hide"', restored["tile"])
@@ -477,6 +481,60 @@ class GalleryImportTests(TestCase):
             first.refresh_from_db()
             self.assertFalse(first.is_favorite)
             self.assertFalse(first.is_hidden)
+
+    def test_bursts_stay_grouped_and_the_owner_can_choose_a_visible_cover_in_the_viewer(self):
+        self.import_fixture()
+        first = Photo.objects.get()
+
+        def frame(event, offset, index=0, **flags):
+            return Photo.objects.create(id=uuid4(), album=first.album, event_id=event, offset_ms=offset,
+                                        burst_index=index, width=40, height=30, byte_count=100,
+                                        sha256="0" * 64, **flags)
+
+        single = frame(uuid4(), 20)
+        second = frame(first.event_id, 30, 1, is_favorite=True)
+        another = frame(uuid4(), 50)
+        hidden = frame(another.event_id, 60, 1, is_hidden=True)
+        last = frame(another.event_id, 70, 2)
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        reviewer = users.create_superuser("non-owner")
+        viewer = users.create_user("viewer")
+        album = reverse("album", args=[self.session_id])
+        review = reverse("photo_review", args=[self.session_id, last.pk])
+        cover = {"view": "viewer", "action": "cover"}
+        headers = {"Accept": "application/json"}
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.client.force_login(reviewer)
+            self.assertNotContains(self.client.get(album), "data-viewer-cover")
+            self.assertEqual(self.client.post(review, cover).status_code, 403)
+
+            self.client.force_login(owner)
+            page = self.client.get(album)
+            groups = page.context["photo_groups"]
+            self.assertEqual([(group["burst"], group["photos"]) for group in groups],
+                             [(1, [first, second]), (None, [single]), (2, [another, hidden, last])])
+            self.assertContains(page, "data-viewer-cover")
+            favorites = self.client.get(f"{album}?photos=favorites")
+            self.assertEqual(favorites.context["photo_groups"], [{"burst": 1, "photos": [second]}])
+            hidden_review = reverse("photo_review", args=[self.session_id, hidden.pk])
+            self.assertEqual(self.client.post(hidden_review, cover, headers=headers).status_code, 400)
+            result = self.client.post(review, cover, headers=headers).json()
+            self.assertIn("data-cover-photo", result["photos"])
+            self.assertIn('data-photo-burst="2"', result["photos"])
+            first.album.refresh_from_db()
+            self.assertEqual(first.album.cover_photo_id, last.pk)
+
+            publish = reverse("album_publication", args=[self.session_id])
+            self.assertRedirects(self.client.post(publish, {"action": "publish"}), album)
+            self.assertEqual(self.client.post(review, cover).status_code, 400)
+            self.client.force_login(viewer)
+            shared = self.client.get(album)
+            self.assertNotContains(shared, "data-viewer-cover")
+            self.assertNotContains(shared, str(hidden.pk))
+            self.assertEqual(shared.context["photo_groups"][-1]["photos"], [another, last])
+            self.assertContains(self.client.get(reverse("albums")), reverse("photo", args=[last.pk]))
 
     def test_photo_library_pages_newest_album_first(self):
         older = Album.objects.create(id=uuid4(), title="Older walk", duration_ms=100, published=True)

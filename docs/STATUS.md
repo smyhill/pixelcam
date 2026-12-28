@@ -262,3 +262,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Added an offline HTML report for Freenove telemetry and Mac logger CSVs. It runs the firmware's native detector, compares the current thresholds with alternative BPM and percentage rises, and shows predicted burst times and baselines. The firmware defaults are unchanged.
 - The generated trace produced bursts at 83 and 129 seconds with the current thresholds, 37, 83, and 129 seconds with the more sensitive thresholds, and 129 seconds with the less sensitive thresholds. Contact loss produced no burst. Native detector tests and the ESP32-S3 firmware build passed. The board was not flashed.
+
+## Draft burst review and cover selection
+
+- Album grids group frames by capture event. The swipe viewer identifies the current burst and lets the owner set the cover on a visible draft photo from the album or Photos tab. Choosing a cover keeps the current photo and Info panel open.
+- Passed 45 gallery and device API tests and five hosted settings tests. Verified the group layout at 390px and 320px, plus swiping, cover replacement, hiding and restoring, and publication from a phone-sized browser with synthetic images. The signed-in viewer saw the selected cover and only the visible frames.

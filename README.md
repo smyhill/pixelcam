@@ -53,7 +53,7 @@ On the homepage, switch from **Albums** to **Photos** to see a thumbnail grid ac
 
 In **Albums**, the owner sees **Ready to Review** with the newest drafts first and counts for visible and hidden photos. Tap **Review photos** to start the swipe viewer. Close the viewer to see the draft's publication controls. Publishing moves the album out of the queue.
 
-Tap a photo to view it full-screen. Swipe, use **Previous** and **Next**, or press the arrow keys to browse that page or the current album filter. Tap **Info** to toggle the photo's album, time, image size, and available capture details. Use **Download** to save the current original. During draft review in Photos or an album, the owner can favorite, hide, or restore the current photo from the viewer.
+Album photos from the same capture burst appear together. Tap a photo to view it full-screen. Swipe, use **Previous** and **Next**, or press the arrow keys to browse that page or the current album filter. Tap **Info** to toggle the photo's album, time, image size, and available capture details. Use **Download** to save the current original. During draft review in Photos or an album, the owner can favorite, hide, restore, or set the current visible photo as the cover from the viewer.
 
 Run the gallery tests with `./tools/gallery test gallery`.
 

@@ -4,56 +4,17 @@
       <a href="{% url 'album' album.pk %}?photos=favorites#album-photos"{% if favorites_only %} aria-current="true"{% endif %}>Favorites</a>
     </nav>
   {% endif %}
-  <div class="photo-grid">
-  {% for photo in photos %}
-    <figure class="photo-card{% if photo.is_hidden %} photo-card-hidden{% endif %}" id="photo-{{ photo.pk }}">
-      <a class="photo-open" href="{% url 'photo' photo.pk %}" data-download="{% url 'download' photo.pk %}"
-         data-offset="+{{ photo.offset_seconds|floatformat:1 }} s"{% if photo.is_hidden %} data-hidden{% endif %}>
-        <img src="{% url 'photo' photo.pk %}" alt="Photo at {{ photo.offset_seconds|floatformat:1 }} seconds"
-             width="{{ photo.width }}" height="{{ photo.height }}" loading="lazy">
-      </a>
-      {% include 'gallery/photo_details.html' %}
-      <figcaption>
-        <div class="photo-caption">
-          <span>+{{ photo.offset_seconds|floatformat:1 }} s</span>
-          {% if photo.is_hidden %}<span class="photo-review-label">Hidden from viewers</span>{% endif %}
-          <a href="{% url 'download' photo.pk %}">Download</a>
-        </div>
-        {% if can_review_photos %}
-          <form class="photo-review" data-photo-review method="post" action="{% url 'photo_review' album.pk photo.pk %}">
-            {% csrf_token %}
-            {% if favorites_only %}<input type="hidden" name="photos" value="favorites">{% endif %}
-            <button class="secondary" type="submit" name="action"
-                    value="{% if photo.is_favorite %}unfavorite{% else %}favorite{% endif %}"
-                    data-favorite aria-label="Favorite photo {{ forloop.counter }}"
-                    aria-pressed="{{ photo.is_favorite|yesno:'true,false' }}">
-              <span aria-hidden="true">{% if photo.is_favorite %}★{% else %}☆{% endif %}</span> Favorite
-            </button>
-            {% if photo.pk == album.cover_photo_id and not photo.is_hidden %}
-              <span class="photo-review-label">Cover photo</span>
-            {% elif not photo.is_hidden %}
-              <button class="secondary" type="submit" name="action" value="cover"
-                      aria-label="Set photo {{ forloop.counter }} as cover">Set as cover</button>
-            {% endif %}
-            {% if can_change_visibility %}
-              {% if photo.is_hidden %}
-                <button class="secondary" type="submit" name="action" value="show" data-visibility
-                        aria-label="Restore photo {{ forloop.counter }}">Restore photo</button>
-              {% else %}
-                <button class="secondary" type="submit" name="action" value="hide" data-visibility
-                        aria-label="Hide photo {{ forloop.counter }}">Hide photo</button>
-              {% endif %}
-            {% endif %}
-          </form>
-        {% elif photo.is_favorite or photo.pk == album.cover_photo_id %}
-          <div class="photo-review photo-review-label">
-            {% if photo.is_favorite %}<span>★ Favorite</span>{% endif %}
-            {% if photo.pk == album.cover_photo_id %}<span>Cover photo</span>{% endif %}
-          </div>
-        {% endif %}
-      </figcaption>
-    </figure>
+  {% for group in photo_groups %}
+    {% if group.burst %}
+      <section class="photo-burst" aria-labelledby="burst-{{ group.burst }}" data-photo-burst="{{ group.burst }}">
+        <h2 id="burst-{{ group.burst }}">Burst {{ group.burst }}</h2>
+    {% endif %}
+    <div class="photo-grid">
+      {% for photo in group.photos %}
+        {% include 'gallery/album_photo_card.html' %}
+      {% endfor %}
+    </div>
+    {% if group.burst %}</section>{% endif %}
   {% empty %}
     <p>{% if favorites_only %}This album has no favorites yet.{% else %}This session contains no photos.{% endif %}</p>
   {% endfor %}
-  </div>
