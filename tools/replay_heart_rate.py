@@ -3,6 +3,8 @@
 
 import argparse
 import csv
+from io import StringIO
+import os
 from pathlib import Path
 import re
 from statistics import median
@@ -61,7 +63,19 @@ class Replay:
         at_ms = second * 1000
         self.send(f"h {at_ms} {bpm} {contact}", f"SYNTHETIC HR sample at_ms={at_ms}")
 
-    def run(self, readings, sync):
+    def read_telemetry(self, session_id):
+        header = self.send(f"t {session_id}", rf"TELEMETRY BEGIN {session_id} bytes=(\d+)")
+        size = int(header[1])
+        output = bytearray()
+        deadline = monotonic() + max(10, size / 4000)
+        while len(output) < size and monotonic() < deadline:
+            output.extend(self.port.read(min(256, size - len(output))))
+        if len(output) != size:
+            raise TimeoutError("The telemetry download did not finish.")
+        self.expect(rf"TELEMETRY END {session_id}")
+        return bytes(output)
+
+    def run(self, readings, sync, telemetry_output=None):
         rest = int(median(readings))
         spike = min(300, max(rest + 20, (145 * rest + 99) // 100))
         if spike < rest + 15 or 100 * spike < 130 * rest:
@@ -81,6 +95,19 @@ class Replay:
             raise ValueError(f"Expected one trigger and three photos; got {self.triggers} and {self.photos}.")
         self.send("e", rf"SESSION complete {session_id} photos=3")
         print("Verified one three-photo burst with no repeat during sustained high BPM.", flush=True)
+        if telemetry_output is not None:
+            payload = self.read_telemetry(session_id)
+            rows = list(csv.DictReader(StringIO(payload.decode("ascii"))))
+            if ([int(row["simulation_at_ms"]) for row in rows] != list(range(0, 54000, 1000))
+                    or any(row["source"] != "simulated" or row["heart_rate_bpm"] for row in rows)
+                    or rows[31]["usable"] != "0"
+                    or sum(row["triggered"] == "1" for row in rows) != 1):
+                raise ValueError("Card telemetry differs from the simulated trace.")
+            telemetry_output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with open(telemetry_output, "xb",
+                      opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
+                output.write(payload)
+            print(f"Verified {len(rows)} on-card telemetry rows: {telemetry_output}", flush=True)
         if sync:
             self.send(f"y {session_id}", rf"SYNC complete {session_id}", timeout=60)
             print("Synced the synthetic test session to the private local gallery.", flush=True)
@@ -91,6 +118,7 @@ def main():
     parser.add_argument("csv", type=Path, help="CSV produced by log_heart_rate.py --simulate.")
     parser.add_argument("--port", required=True, help="The Freenove's verified USB serial port.")
     parser.add_argument("--sync", action="store_true", help="Sync to the configured local device API.")
+    parser.add_argument("--telemetry-output", type=Path, help="Read back the card CSV to a new local file.")
     args = parser.parse_args()
     try:
         readings = baseline_from_csv(args.csv)
@@ -100,7 +128,7 @@ def main():
         port.rts = False
         port.open()
         with port:
-            Replay(port).run(readings, args.sync)
+            Replay(port).run(readings, args.sync, args.telemetry_output)
     except (OSError, ValueError, KeyError, SerialException) as error:
         print(f"Replay failed: {error}", file=sys.stderr)
         return 1

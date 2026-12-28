@@ -6,6 +6,22 @@
 
 namespace {
 constexpr char kSessions[] = "/pixelcam/sessions";
+constexpr char kTelemetryFile[] = "heart-rate.csv";
+constexpr char kTelemetryHeader[] =
+    "offset_ms,source,event,heart_rate_bpm,simulated_heart_rate_bpm,contact,"
+    "sample_age_ms,simulation_at_ms,usable,triggered\n";
+
+void telemetryPath(const char *id, char (&path)[kSessionPathSize]) {
+  snprintf(path, sizeof(path), "%s/%.36s/%s", kSessions, id, kTelemetryFile);
+}
+
+void formatNumber(std::optional<uint32_t> number, char (&text)[11]) {
+  if (number) {
+    snprintf(text, sizeof(text), "%" PRIu32, *number);
+  } else {
+    text[0] = '\0';
+  }
+}
 
 bool validUuid(const char *id, size_t len) {
   if (len != kUuidSize - 1) {
@@ -48,7 +64,8 @@ bool append(File &file, size_t &written, const char *format, Args... args) {
 }
 
 bool writeManifest(const char *directory, const char *id, const char *status,
-                   const char *duration, bool complete, unsigned long photoCount) {
+                   const char *duration, bool complete, unsigned long photoCount,
+                   unsigned long telemetryCount = 0) {
   char temporary[kSessionPathSize];
   char destination[kSessionPathSize];
   snprintf(temporary, sizeof(temporary), "%s/manifest.tmp", directory);
@@ -63,6 +80,18 @@ bool writeManifest(const char *directory, const char *id, const char *status,
       "\"started_at\":null,\"ended_at\":null,\"duration_ms\":%s",
       id, status, duration)) {
     return false;
+  }
+  char telemetry[kSessionPathSize];
+  telemetryPath(id, telemetry);
+  if (SD_MMC.exists(telemetry)) {
+    char count[16] = "null";
+    if (complete) {
+      snprintf(count, sizeof(count), "%lu", telemetryCount);
+    }
+    if (!append(file, written, ",\"heart_rate_telemetry\":{\"file\":\"%s\",\"row_count\":%s}",
+                kTelemetryFile, count)) {
+      return false;
+    }
   }
   if (complete) {
     if (!append(file, written, ",\"expected_photo_count\":%lu,\"expected_photo_ids\":[",
@@ -168,6 +197,8 @@ bool OfflineSession::start() {
   memcpy(id_, id, sizeof(id_));
   startedAt_ = millis();
   photoCount_ = 0;
+  telemetryCount_ = 0;
+  telemetryBytes_ = 0;
   faulted_ = false;
   Serial.printf("SESSION started %s\n", id_);
   return true;
@@ -181,8 +212,17 @@ bool OfflineSession::end() {
   char duration[16];
   snprintf(directory, sizeof(directory), "%s/%s", kSessions, id_);
   snprintf(duration, sizeof(duration), "%" PRIu32, offsetMs());
+  if (telemetryCount_) {
+    char path[kSessionPathSize];
+    telemetryPath(id_, path);
+    File telemetry = SD_MMC.open(path, FILE_READ);
+    if (!telemetry || telemetry.size() != telemetryBytes_) {
+      Serial.println("ERROR heart-rate telemetry is missing or incomplete");
+      markFault();
+    }
+  }
   const char *status = faulted_ ? "interrupted" : "complete";
-  if (!writeManifest(directory, id_, status, duration, !faulted_, photoCount_)) {
+  if (!writeManifest(directory, id_, status, duration, !faulted_, photoCount_, telemetryCount_)) {
     return false;
   }
   Serial.printf("SESSION %s %s photos=%lu\n", status, id_, photoCount_);
@@ -190,6 +230,65 @@ bool OfflineSession::end() {
     memcpy(lastCompleted_, id_, sizeof(lastCompleted_));
   }
   id_[0] = '\0';
+  return true;
+}
+
+bool OfflineSession::recordTelemetry(const HeartRateTelemetry &row) {
+  if (!active() || faulted_) {
+    return false;
+  }
+  char path[kSessionPathSize];
+  telemetryPath(id_, path);
+  File file = SD_MMC.open(path, FILE_APPEND);
+  if (!file || file.size() != telemetryBytes_) {
+    return false;
+  }
+  size_t written = 0;
+  if (!telemetryBytes_ && !append(file, written, "%s", kTelemetryHeader)) {
+    return false;
+  }
+  char bpm[11], age[11], simulatedAt[11];
+  formatNumber(row.bpm, bpm);
+  formatNumber(row.sampleAgeMs, age);
+  formatNumber(row.simulationAtMs, simulatedAt);
+  const bool saved = append(
+      file, written, "%" PRIu32 ",%s,%s,%s,%s,%s,%s,%s,%u,%u\n",
+      offsetMs(), row.simulated ? "simulated" : "polar", row.event,
+      row.simulated ? "" : bpm, row.simulated ? bpm : "", row.contact, age, simulatedAt,
+      static_cast<unsigned int>(row.usable), static_cast<unsigned int>(row.triggered));
+  file.flush();
+  const bool flushed = !file.getWriteError();
+  file.close();
+  if (!saved || !flushed) {
+    return false;
+  }
+  telemetryBytes_ += written;
+  ++telemetryCount_;
+  return true;
+}
+
+bool OfflineSession::readTelemetry(const char *id, Stream &output) const {
+  if (active() || !validUuid(id, strlen(id))) {
+    return false;
+  }
+  char path[kSessionPathSize];
+  telemetryPath(id, path);
+  File file = SD_MMC.open(path, FILE_READ);
+  if (!file || file.isDirectory()) {
+    return false;
+  }
+  size_t remaining = file.size();
+  output.printf("TELEMETRY BEGIN %s bytes=%zu\n", id, remaining);
+  uint8_t buffer[256];
+  while (remaining) {
+    const size_t read = file.read(buffer, min(remaining, sizeof(buffer)));
+    if (!read || read > remaining || output.write(buffer, read) != read) {
+      output.println();
+      return false;
+    }
+    remaining -= read;
+  }
+  output.printf("\nTELEMETRY END %s\n", id);
   return true;
 }
 

@@ -15,6 +15,8 @@ constexpr int kSdClockPin = 39;
 constexpr int kSdCommandPin = 38;
 constexpr int kSdDataPin = 40;
 constexpr uint32_t kBurstIntervalMs = 500;
+constexpr uint32_t kTelemetryIntervalMs = 1000;
+constexpr uint32_t kHeartRateFreshMs = 3000;
 constexpr uint32_t kPowerBankIdleMs = 10 * 1000UL;
 constexpr int kStatusLedPin = 48;
 constexpr char kPowerBankArm[] = "/pixelcam/power-bank.arm";
@@ -30,6 +32,8 @@ bool polarSession = false;
 unsigned long photoNumber = 0;
 OfflineSession session;
 HeartRateDetector heartRate;
+std::optional<PolarNotice> latestPolarSample;
+uint32_t lastPolarTelemetryTick = 0;
 
 bool initCamera() {
   if (!psramFound()) {
@@ -239,6 +243,18 @@ void capture(unsigned int count, const HeartRateTrigger *trigger = nullptr, bool
   }
 }
 
+bool saveTelemetry(const HeartRateTelemetry &row) {
+  if (!session.active() || session.faulted()) {
+    return false;
+  }
+  if (!session.recordTelemetry(row)) {
+    session.markFault();
+    Serial.println("ERROR could not write heart-rate telemetry to microSD");
+    return false;
+  }
+  return true;
+}
+
 void simulateHeartRate(const String &input) {
   uint32_t atMs;
   unsigned int bpm;
@@ -253,6 +269,18 @@ void simulateHeartRate(const String &input) {
   const HeartRateDecision result = heartRate.sample(atMs, bpm, contact != 'n');
   if (!result.accepted) {
     Serial.println("ERROR synthetic heart-rate timestamps must increase");
+    return;
+  }
+  HeartRateTelemetry row{bpm ? "sample" : "gap"};
+  row.contact = contact == 'y' ? "yes" : contact == 'n' ? "no" : "unknown";
+  row.simulated = true;
+  row.simulationAtMs = atMs;
+  if (bpm) {
+    row.bpm = bpm;
+  }
+  row.usable = bpm && contact != 'n';
+  row.triggered = result.trigger.bpm != 0;
+  if (!saveTelemetry(row)) {
     return;
   }
   if (result.trigger.bpm) {
@@ -274,12 +302,52 @@ void startSession(bool usePolar) {
   }
   heartRate = HeartRateDetector{};
   polarSession = usePolar;
-  if (usePolar && !startPolarReceiver()) {
+  latestPolarSample.reset();
+  lastPolarTelemetryTick = millis();
+  if (usePolar && (!saveTelemetry({"session_start"}) || !startPolarReceiver())) {
     polarSession = false;
     session.markFault();
     session.end();
     Serial.println("ERROR could not start the Polar H10 receiver");
   }
+}
+
+const char *contactLabel(HeartRateContact contact) {
+  switch (contact) {
+    case HeartRateContact::absent:
+      return "no";
+    case HeartRateContact::detected:
+      return "yes";
+    case HeartRateContact::unknown:
+      return "unknown";
+  }
+  return "unknown";
+}
+
+void polarTelemetryEvent(const char *event) {
+  if (polarSession && session.active()) {
+    saveTelemetry({event});
+  }
+}
+
+void logPolarGap() {
+  const uint32_t now = millis();
+  if (!polarSession || !session.active() ||
+      now - lastPolarTelemetryTick < kTelemetryIntervalMs) {
+    return;
+  }
+  lastPolarTelemetryTick = now;
+  HeartRateTelemetry row{"gap"};
+  if (latestPolarSample) {
+    row.sampleAgeMs = now - latestPolarSample->atMs;
+    const HeartRateMeasurement &reading = latestPolarSample->measurement;
+    if (*row.sampleAgeMs <= kHeartRateFreshMs && reading.bpm > 0 && reading.bpm <= 300 &&
+        reading.contact != HeartRateContact::absent) {
+      return;
+    }
+    row.contact = contactLabel(reading.contact);
+  }
+  saveTelemetry(row);
 }
 
 void handlePolarNotice(const PolarNotice &notice) {
@@ -289,19 +357,26 @@ void handlePolarNotice(const PolarNotice &notice) {
       break;
     case PolarNoticeType::connected:
       Serial.println("POLAR subscribed to Heart Rate Measurement");
+      polarTelemetryEvent("connected");
       break;
     case PolarNoticeType::disconnected:
       Serial.println("POLAR disconnected");
       heartRate.breakContinuity();
+      latestPolarSample.reset();
+      polarTelemetryEvent("disconnected");
       break;
     case PolarNoticeType::connectionFailed:
       Serial.println("POLAR connection or subscription failed; will retry while recording");
       heartRate.breakContinuity();
+      latestPolarSample.reset();
+      polarTelemetryEvent("connection_failed");
       break;
     case PolarNoticeType::invalidPacket:
     case PolarNoticeType::queueGap:
       Serial.println("POLAR measurement gap");
       heartRate.breakContinuity();
+      latestPolarSample.reset();
+      polarTelemetryEvent("measurement_gap");
       break;
     case PolarNoticeType::stopped:
       Serial.println("POLAR receiver stopped");
@@ -310,14 +385,24 @@ void handlePolarNotice(const PolarNotice &notice) {
       if (!polarSession || !session.active()) {
         break;
       }
+      latestPolarSample = notice;
       const HeartRateMeasurement &reading = notice.measurement;
-      const bool usable = millis() - notice.atMs <= 3000 && reading.bpm <= 300 &&
+      const uint32_t age = millis() - notice.atMs;
+      const bool usable = age <= kHeartRateFreshMs && reading.bpm > 0 && reading.bpm <= 300 &&
                           reading.contact != HeartRateContact::absent;
-      const char *contact = reading.contact == HeartRateContact::unknown ? "unknown" :
-                            reading.contact == HeartRateContact::detected ? "yes" : "no";
+      const char *contact = contactLabel(reading.contact);
       Serial.printf("POLAR sample bpm=%u contact=%s at_ms=%" PRIu32 "\n",
                     reading.bpm, contact, notice.atMs);
       const HeartRateDecision decision = heartRate.sample(notice.atMs, reading.bpm, usable);
+      HeartRateTelemetry row{"sample"};
+      row.bpm = reading.bpm;
+      row.contact = contact;
+      row.sampleAgeMs = age;
+      row.usable = usable;
+      row.triggered = decision.trigger.bpm != 0;
+      if (!saveTelemetry(row)) {
+        break;
+      }
       if (decision.trigger.bpm) {
         Serial.printf("POLAR trigger bpm=%u baseline=%u\n",
                       decision.trigger.bpm, decision.trigger.baseline);
@@ -389,7 +474,7 @@ void printStatus() {
   session.printStatus();
   Serial.printf("POLAR configured=%s receiver=%s\n", polarTargetConfigured() ? "yes" : "no",
                 polarReceiverBusy() ? "running" : "idle");
-  Serial.println("Commands: s bench start, r Polar start, p Polar ID, e end, c capture, b burst, h synthetic HR, y sync, u unmount, ? status");
+  Serial.println("Commands: s bench start, r Polar start, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y sync, u unmount, ? status");
 }
 }  // namespace
 
@@ -418,6 +503,7 @@ void loop() {
   if (readPolarNotice(notice)) {
     handlePolarNotice(notice);
   }
+  logPolarGap();
   if (!Serial.available()) {
     delay(10);
     return;
@@ -454,6 +540,14 @@ void loop() {
     case 'h':
       simulateHeartRate(Serial.readStringUntil('\n'));
       break;
+    case 't': {
+      String id = Serial.readStringUntil('\n');
+      id.trim();
+      if (!cardReady || !session.readTelemetry(id.isEmpty() ? session.lastCompleted() : id.c_str(), Serial)) {
+        Serial.println("ERROR no readable telemetry for that session");
+      }
+      break;
+    }
     case 'e':
       if (!session.end()) {
         Serial.println("ERROR cannot finalize session; check status and card");

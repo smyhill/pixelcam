@@ -107,10 +107,14 @@ With the sync firmware flashed and the microSD in the Freenove, use a CSV from t
 
 ```sh
 .venv/bin/python tools/replay_heart_rate.py data/heart-rate/<simulated-csv> \
-  --port "<Freenove serial port>" --sync
+  --port "<Freenove serial port>" --telemetry-output data/heart-rate/<card-copy.csv>
 ```
 
 The replay repeats valid readings to warm up the rolling baseline, injects a rise with lost contact, then holds the rise with contact. It advances simulated time without waiting between sensor samples. The detector uses its regular timing thresholds and the camera runs a real three-frame burst. The optional `--sync` sends that session to the local HTTPS API, which labels the draft **Simulated heart-rate test**. Recorded BPM fields remain empty and simulated rates are stored separately. The original photos stay on microSD.
+
+The board appends heart-rate rows to `/pixelcam/sessions/<session-id>/heart-rate.csv` on microSD. The CSV records the board's elapsed time, sample source, BPM, contact, usability and whether a sample triggered a burst. Replay rows carry a separate simulated clock and simulated BPM. Live sessions record notification age and periodic gaps during missing or unusable readings. A completed manifest lists the CSV and row count. An interrupted session retains its readable rows, with the final count left unknown.
+
+Send `t <session-id>` while idle to read the CSV back over USB. The replay's `--telemetry-output` option verifies a completed trace and saves a local copy. Telemetry currently stays on the card during photo sync.
 
 ### Direct Polar H10 connection
 

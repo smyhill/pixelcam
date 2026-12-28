@@ -69,6 +69,13 @@
 - Replayed the simulated rise on the updated board. One three-photo burst completed in a 2.522-second bench session. The three JPEGs decoded after syncing to the private local gallery and retained synthetic provenance. The microSD stayed in the board.
 - When the H10 arrives, verify a subscription and live notifications in a short seated test on Simon before testing fit or heart-rate quality on Pixel. No real H10 connection has been tested.
 
+## On-card heart-rate telemetry
+
+- Pushed `92e00e6` to `origin/main`, then built and flashed the telemetry firmware without warnings.
+- The Freenove appends session telemetry to `heart-rate.csv` on microSD. Simulated rows separate virtual time and BPM from measured values. The live-mode code records notice age and missing-signal gaps. The local manifest references the file and the completed row count. Photo sync leaves telemetry on microSD.
+- Accelerated bench replay wrote and read back 54 simulated rows and one three-photo burst. The final simulated input was recorded 3.299 seconds after the board session began. All measured BPM fields were empty. No photo upload was needed for this test.
+- After a board reset, the completed CSV read back byte-for-byte over USB. A second session reset before finalization retained its sample and gap. The verified local CSV is under ignored `data/heart-rate/`. Real H10 telemetry remains pending delivery.
+
 ### Next bench action
 
 Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
