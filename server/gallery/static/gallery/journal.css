@@ -100,6 +100,10 @@ p { line-height: 1.55; }
 .share-actions { display: flex; flex-wrap: wrap; gap: .45rem; margin-top: .7rem; }
 .share-status { margin: .65rem 0 0; color: var(--muted); font-size: .9rem; }
 .album-review { display: grid; gap: .85rem; margin-bottom: 1.5rem; }
+.cover-suggestion { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1.5rem; }
+.cover-suggestion img { display: block; width: 6rem; height: 6rem; border-radius: .55rem; object-fit: cover; }
+.cover-suggestion h2 { margin-bottom: .4rem; font-size: 1.2rem; }
+.cover-suggestion p { margin: 0; color: var(--muted); }
 .publication-form, .photo-review { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
 .publication-form p { margin: 0; color: var(--muted); font-size: .9rem; }
 .telemetry-sharing { flex-basis: 100%; min-width: 0; margin: 0; padding: .65rem .85rem; border: 1px solid var(--edge); border-radius: .5rem; }

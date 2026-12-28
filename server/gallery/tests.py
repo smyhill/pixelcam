@@ -15,7 +15,7 @@ from django.core.management.base import CommandError
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFilter
 
 from device_api.models import Device, Transfer
 
@@ -97,6 +97,55 @@ class GalleryImportTests(TestCase):
         self.assertContains(undated, "Imported")
         self.assertNotContains(undated, "Late November walk")
         self.assertNotContains(undated, "Private walk draft")
+
+    def test_cover_suggestion_ranks_visible_frames_without_changing_the_cover(self):
+        self.import_fixture(title="Cover review fixture")
+        album = Album.objects.get(pk=self.session_id)
+        original_cover = Photo.objects.get(album=album)
+        album.cover_photo = original_cover
+        album.save(update_fields=["cover_photo"])
+
+        def detail_image(dark, light):
+            image = Image.new("L", (96, 64), dark)
+            draw = ImageDraw.Draw(image)
+            for x in range(4, 96, 8):
+                draw.rectangle((x, 0, x + 3, 63), fill=light)
+            return image
+
+        sharp = detail_image(64, 192)
+        frames = [
+            (sharp, True), (sharp.filter(ImageFilter.GaussianBlur(4)), False),
+            (detail_image(247, 255), False), (sharp, False),
+        ]
+        for index, (image, hidden) in enumerate(frames):
+            photo = Photo.objects.create(
+                id=uuid4(), album=album, event_id=uuid4(), offset_ms=20 + index, burst_index=0,
+                width=96, height=64, byte_count=1, sha256="0" * 64, is_hidden=hidden,
+            )
+            image.save(photo.file_path, "JPEG")
+        sharp_visible = photo
+        owner = get_user_model().objects.create_superuser("owner")
+        viewer = get_user_model().objects.create_user("viewer")
+        album_url = reverse("album", args=[album.pk])
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.client.force_login(owner)
+            page = self.client.get(album_url, {"cover": "suggest"})
+            self.assertEqual(page.context["cover_suggestion"], sharp_visible)
+            self.assertContains(page, "Use as cover")
+            album.refresh_from_db()
+            self.assertEqual(album.cover_photo, original_cover)
+
+            action = reverse("photo_review", args=[album.pk, sharp_visible.pk])
+            self.assertRedirects(self.client.post(action, {"action": "cover", "view": "viewer"}),
+                                 f"{album_url}#photo-{sharp_visible.pk}")
+            album.refresh_from_db()
+            self.assertEqual(album.cover_photo, sharp_visible)
+            album.published = True
+            album.save(update_fields=["published"])
+            self.client.force_login(viewer)
+            shared = self.client.get(album_url, {"cover": "suggest"})
+            self.assertNotContains(shared, "Suggested cover")
+            self.assertIsNone(shared.context["cover_suggestion"])
 
     def test_owner_can_rename_an_album_and_retry_keeps_the_title(self):
         self.import_fixture(title="Bench test")

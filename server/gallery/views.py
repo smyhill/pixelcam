@@ -21,6 +21,7 @@ from device_api.models import Device, Transfer
 
 from .backup import GalleryExport
 from .capture_dates import journal_time, suggested_walk_title
+from .cover_suggestions import suggest_cover
 from .forms import AlbumTitleForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
@@ -214,10 +215,14 @@ def album(request, album_id):
     open_photo_id = next((photo.pk for photo in photos_context["photos"] if str(photo.pk) == requested_photo_id), None)
     album_path = reverse("album", args=[album.pk])
     share_url = settings.INVITE_BASE_URL + album_path if settings.INVITE_BASE_URL else request.build_absolute_uri(album_path)
+    review_draft = photos_context["can_change_visibility"]
+    cover_requested = review_draft and request.GET.get("cover") == "suggest"
     return render(request, "gallery/album.html", {
         **photos_context,
+        "cover_suggestion_requested": cover_requested,
+        "cover_suggestion": suggest_cover(album.photos.all()) if cover_requested else None,
         "title_form": title_form, "telemetry": telemetry, "has_telemetry": has_telemetry,
-        "suggested_title": suggested_walk_title(album.capture_time) if is_owner(request.user) and not album.published else None,
+        "suggested_title": suggested_walk_title(album.capture_time) if review_draft else None,
         "show_telemetry_chart": show_telemetry_chart, "can_download_telemetry": can_download_telemetry,
         "open_photo_review": open_photo_review and not album.published,
         "open_photo_id": open_photo_id, "share_url": share_url if album.published else None,

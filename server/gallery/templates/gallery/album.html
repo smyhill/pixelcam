@@ -69,6 +69,31 @@
       <a href="{% url 'pixel_post' album.pk %}">Preview Pixel Post</a>
     </div>
   {% endif %}
+  {% if can_change_visibility and visible_photo_count %}
+    <section class="cover-suggestion" id="cover-suggestion" aria-label="Cover suggestions">
+      {% if cover_suggestion %}
+        <a href="?photo={{ cover_suggestion.pk }}" aria-label="Open suggested cover in the photo viewer">
+          <img src="{% url 'photo_thumbnail' cover_suggestion.pk %}" alt="" width="96" height="96">
+        </a>
+        <div>
+          <h2>Suggested cover</h2>
+          {% if cover_suggestion.pk == album.cover_photo_id %}
+            <p>This photo is the album cover.</p>
+          {% else %}
+            <form method="post" action="{% url 'photo_review' album.pk cover_suggestion.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="view" value="viewer">
+              <button class="secondary" type="submit" name="action" value="cover">Use as cover</button>
+            </form>
+          {% endif %}
+        </div>
+      {% elif cover_suggestion_requested %}
+        <p>No visible frame had enough detail for a cover suggestion.</p>
+      {% else %}
+        <a class="secondary" href="?cover=suggest#cover-suggestion">Suggest a cover</a>
+      {% endif %}
+    </section>
+  {% endif %}
   {% if telemetry or can_download_telemetry %}
     <section class="telemetry-card" aria-labelledby="telemetry-title">
       <div class="telemetry-heading">

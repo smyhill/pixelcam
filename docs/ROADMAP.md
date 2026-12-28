@@ -18,6 +18,18 @@ Give the owner a separate album-level control for sharing the chart and CSV. Mak
 
 Add one owner page for recent review alerts and viewer notifications. Show the album, channel, and status, including dry-run results and uncertain delivery. Any retry should follow the existing eligibility rules so it cannot replay a send that may already have been accepted. Use the dry-run worker to verify the page and its access controls.
 
+## 4. Offline capture dates (software verified)
+
+Recover walk and photo times from the home Wi-Fi clock when the Freenove has kept the same boot. Reuse the resolved timestamp on retry. If no reliable capture time is available, show the labeled import date. The physical Freenove test is paused until the board is available.
+
+## 5. Walk titles and capture-month browsing (implemented)
+
+Suggest editable names from the capture day and time in the journal time zone. Let signed-in viewers filter the albums they can already see by capture month.
+
+## 6. Draft cover suggestions (implemented)
+
+Rank visible photos by sharpness and exposure when the owner asks for a suggestion. Open the candidate in the swipe viewer and let the owner approve it explicitly.
+
 ## Validation when the dependencies arrive
 
 - **Polar H10.** Start with the short bench check. Once signal quality is established, collect a supervised walk, annotate observable activities, and use the local replay report to compare missed or extra bursts before adjusting the camera's sensitivity.

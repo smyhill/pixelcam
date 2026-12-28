@@ -329,3 +329,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Dated walks get an editable title based on the capture day and time, such as “Saturday evening walk.” Existing titles remain as saved, and dated drafts offer the owner the suggested title from Rename album. Simulated heart-rate runs keep their test label.
 - Albums can be filtered by capture month, including an unknown-date option when dated and undated albums are present. The journal defaults to Eastern time for browsing, title suggestions, and capture labels. `PIXELCAM_JOURNAL_TIME_ZONE` can set another IANA time zone.
 - Passed 56 gallery and device API tests. Verified a walk around a UTC month boundary uses its local capture month, viewers cannot see drafts through the filter, and repeated sync preserves a manually edited title.
+
+## Draft cover suggestions
+
+- The owner can request a cover suggestion for a draft. PixelCam ranks visible frames by detail and exposure, skips unreadable originals, and opens the suggested frame in the swipe viewer. An explicit choice saves the cover.
+- Passed 57 gallery and device API tests and five hosted settings tests. Verified suggested titles, capture-month filtering, cover suggestion and selection, and viewer access in WebKit at 320 and 390 pixels using synthetic photos.
+- The physical Freenove test is paused because the board is away from the Mac. The native clock and short simulated upload tests passed, and the firmware build is ready for the next connected bench test.
