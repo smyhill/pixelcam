@@ -71,6 +71,8 @@ Start the worker with `./tools/gallery run_pixel_post_worker`. Use `--once` to p
 
 Any signed-in account can open **Menu → Invite a viewer** to create and share a one-use link that expires after seven days. Invitees request a viewer account and choose email, text, both, or neither. The owner reviews each signup under **Menu → Viewer requests**. Approved viewers can sign in to see published albums and update their choices under **Delivery preferences**. Use the hosted gallery to invite viewers from other devices.
 
+The owner can open **Menu → Manage viewers** to revoke an active viewer's access or cancel an unused invite. Revocation ends the viewer's sessions and cancels pending Pixel Post notifications.
+
 ## Hosted gallery
 
 See the [Render setup](docs/HOSTING.md) for deployment, the owner account, and the `pixelcam.myhill.net` DNS record.

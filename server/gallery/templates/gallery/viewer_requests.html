@@ -5,7 +5,7 @@
   <h1>Viewer requests</h1>
   {% if requests %}
     <p class="album-meta">Approve a request to give this account access to published albums.</p>
-    <ul class="viewer-request-list" role="list">
+    <ul class="viewer-list" role="list">
       {% for invite in requests %}
         <li class="post-card">
           <h2>{{ invite.requested_account.get_username }}</h2>

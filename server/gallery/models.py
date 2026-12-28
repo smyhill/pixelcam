@@ -129,6 +129,7 @@ class ViewerInvite(models.Model):
     token_digest = models.CharField(primary_key=True, max_length=64, editable=False)
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True)
+    cancelled_at = models.DateTimeField(null=True)
     invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
                                    related_name="issued_viewer_invites")
     requested_account = models.OneToOneField(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,

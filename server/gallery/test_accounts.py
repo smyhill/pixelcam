@@ -6,13 +6,15 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from .models import Album, DeliveryPreferences, Photo, ViewerInvite
+from .accounts import invite_digest
+from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun, ViewerInvite
 
 
 class ViewerInvitationTests(TestCase):
@@ -149,6 +151,101 @@ class ViewerInvitationTests(TestCase):
         applicant.refresh_from_db()
         self.assertFalse(applicant.is_active)
         self.assertEqual(ViewerInvite.objects.get(requested_account=applicant).decision, "declined")
+
+    def test_revoking_viewer_access_clears_sessions_and_unsent_notifications(self):
+        viewer = self.users.create_user("existing-viewer", password="fictional-account-passphrase-57")
+        other = self.users.create_user("unaffected-viewer")
+        album = Album.objects.create(id=uuid4(), duration_ms=100, published=True)
+        photo = Photo.objects.create(id=uuid4(), album=album, event_id=uuid4(), offset_ms=10,
+                                     burst_index=0, width=24, height=24, byte_count=1, sha256="0" * 64)
+        queued = PixelPostDryRun.objects.create(album=album, viewer=viewer, channel="email")
+        accepted = PixelPostDryRun.objects.create(album=album, viewer=viewer, channel="text", status="accepted",
+                                                  provider_id="42", sms_started_at=timezone.now())
+        browsers = [Client(), Client()]
+        paths = (reverse("album", args=[album.pk]), reverse("album_download", args=[album.pk]),
+                 reverse("photo", args=[photo.pk]))
+        sessions = []
+        for browser in browsers:
+            browser.force_login(viewer)
+            self.assertEqual(browser.get(paths[0]).status_code, 200)
+            sessions.append(browser.session.session_key)
+        unaffected = Client()
+        unaffected.force_login(other)
+        unaffected_session = unaffected.session.session_key
+
+        manager = Client(enforce_csrf_checks=True)
+        manager.force_login(self.owner)
+        page = reverse("manage_viewers")
+        revoke = reverse("revoke_viewer", args=[viewer.pk])
+        self.assertContains(manager.get(page), "Revoke access for existing-viewer")
+        self.assertEqual(manager.get(revoke).status_code, 405)
+        self.assertEqual(manager.post(revoke).status_code, 403)
+        self.assertRedirects(manager.post(revoke, headers={"X-CSRFToken": manager.cookies["csrftoken"].value}), page)
+        self.assertNotContains(manager.get(page), "Revoke access for existing-viewer")
+        self.assertFalse(self.users.get(pk=viewer.pk).is_active)
+        self.assertFalse(Session.objects.filter(pk__in=sessions).exists())
+        self.assertTrue(Session.objects.filter(pk=unaffected_session).exists())
+        for browser in browsers:
+            for path in paths:
+                self.assertRedirects(browser.get(path), f"/accounts/login/?next={path}", fetch_redirect_response=False)
+        self.assertFalse(Client().login(username=viewer.username, password="fictional-account-passphrase-57"))
+        queued.refresh_from_db()
+        accepted.refresh_from_db()
+        self.assertEqual(queued.status, "cancelled")
+        self.assertEqual((accepted.status, accepted.provider_id), ("accepted", "42"))
+        self.assertEqual(mail.outbox, [])
+
+    def test_cancel_unused_invite_blocks_signup_and_leaves_other_links_available(self):
+        inviter = self.users.create_user("inviter")
+        cancel_token = self.invite_token(inviter)
+        other_token = self.invite_token(inviter)
+        consumed_token = self.invite_token(inviter)
+        self.client.post(self.join, self.signup(consumed_token, "pending-viewer"))
+        target = invite_digest(cancel_token)
+        cancel = reverse("cancel_viewer_invite")
+        page = reverse("manage_viewers")
+
+        manager = Client(enforce_csrf_checks=True)
+        manager.force_login(self.owner)
+        panel = manager.get(page)
+        self.assertContains(panel, "Invited by inviter")
+        self.assertContains(panel, target)
+        self.assertNotContains(panel, cancel_token)
+        self.assertNotContains(panel, invite_digest(consumed_token))
+        self.assertEqual(manager.post(cancel, {"invite": target}).status_code, 403)
+        csrf = {"X-CSRFToken": manager.cookies["csrftoken"].value}
+        self.assertEqual(manager.post(cancel, {"invite": invite_digest(consumed_token)}, headers=csrf).status_code, 404)
+        self.assertRedirects(manager.post(cancel, {"invite": target}, headers=csrf), page)
+        self.assertNotContains(manager.get(page), target)
+        self.assertIsNotNone(ViewerInvite.objects.get(pk=target).cancelled_at)
+        self.assertContains(self.client.post(self.join, self.signup(cancel_token)), "invalid, expired, or already used")
+        self.assertFalse(self.users.filter(username="new-viewer").exists())
+        self.assertRedirects(self.client.post(self.join, self.signup(other_token)), self.join + "?requested=1")
+        self.assertFalse(self.users.get(username="pending-viewer").is_active)
+
+    def test_only_the_bound_owner_can_manage_viewers_and_invites(self):
+        viewer = self.users.create_user("viewer")
+        token = self.invite_token(viewer)
+        draft = self.users.create_user("inactive", is_active=False)
+        staff = self.users.create_user("staff", is_staff=True)
+        other_admin = self.users.create_superuser("other-admin")
+        pages = reverse("manage_viewers")
+        cancel = reverse("cancel_viewer_invite")
+        revoke = reverse("revoke_viewer", args=[viewer.pk])
+        digest = invite_digest(token)
+        self.assertRedirects(self.client.get(pages), f"/accounts/login/?next={pages}")
+        for account in (viewer, staff, other_admin):
+            with self.subTest(account=account.username):
+                self.client.force_login(account)
+                self.assertEqual(self.client.get(pages).status_code, 403)
+                self.assertEqual(self.client.post(cancel, {"invite": digest}).status_code, 403)
+                self.assertEqual(self.client.post(revoke).status_code, 403)
+
+        self.client.force_login(self.owner)
+        for account in (self.owner, draft, staff, other_admin):
+            self.assertEqual(self.client.post(reverse("revoke_viewer", args=[account.pk])).status_code, 404)
+        self.assertTrue(self.users.get(pk=viewer.pk).is_active)
+        self.assertIsNone(ViewerInvite.objects.get(pk=digest).cancelled_at)
 
     def test_viewers_can_change_their_own_preferences(self):
         viewer = self.users.create_user("viewer")

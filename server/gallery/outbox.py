@@ -26,7 +26,7 @@ MAX_ATTEMPTS = len(RETRY_DELAYS) + 1
 LEASE_DURATION = timedelta(seconds=30)
 
 
-def _cancel_jobs(jobs):
+def cancel_pending_jobs(jobs):
     jobs.filter(status__in=CANCELLABLE, sms_started_at__isnull=True).update(
         status=Status.CANCELLED, claim_token=None, lease_expires_at=None,
     )
@@ -53,10 +53,10 @@ def set_album_publication(album_id, published, *, telemetry_sharing=None):
         update_fields += ["share_telemetry_chart", "share_telemetry_csv"]
     album.save(update_fields=update_fields)
     if not published:
-        _cancel_jobs(album.pixel_post_dry_runs)
+        cancel_pending_jobs(album.pixel_post_dry_runs)
         return
 
-    _cancel_jobs(album.pixel_post_dry_runs.filter(channel=PixelPostDryRun.Channel.REVIEW_SMS))
+    cancel_pending_jobs(album.pixel_post_dry_runs.filter(channel=PixelPostDryRun.Channel.REVIEW_SMS))
     photo = album.display_cover
     if photo is None:
         return
@@ -89,7 +89,7 @@ def update_delivery_preferences(user, destinations):
     changed = [channel for channel, field in CHANNEL_FIELDS.items()
                if getattr(preferences, field) != destinations[field]]
     if changed:
-        _cancel_jobs(PixelPostDryRun.objects.filter(viewer=user, channel__in=changed))
+        cancel_pending_jobs(PixelPostDryRun.objects.filter(viewer=user, channel__in=changed))
     if preferences.phone != destinations["phone"]:
         preferences.phone_consented_at = None
         preferences.phone_verified_at = None

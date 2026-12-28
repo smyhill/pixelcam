@@ -317,7 +317,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The support thread in the Workspace inbox had no approval reply. The hosted no-send preflight passed with 1,700 credits.
 - With Simon's approval, attempted one live owner-only SMS using the existing private synthetic draft while automatic sending remained disabled. Textbelt rejected the request for a URL restriction and returned no message ID. The no-send preflight still reported 1,700 credits afterward.
-- Textbelt support subsequently confirmed that URL sending is enabled for the key. A live receipt test is still pending, and automatic sending remains disabled.
+- Textbelt support subsequently confirmed that URL sending is enabled for the key.
+- On the next authorized owner-only test, Textbelt accepted the private synthetic draft link and the carrier reported delivery. One credit was used, leaving 1,699. Automatic sending remained disabled.
 
 ## Offline capture dates
 
@@ -356,3 +357,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Album pages offer ZIP downloads for visible originals and visible favorites. The files follow album access rules, and hidden frames and heart-rate files are excluded from both selections, including owner downloads. A missing original or changed selection returns an error before an archive is served.
 - Passed 63 gallery and device API tests and five hosted settings tests. Downloaded and decoded both published ZIPs and an owner draft ZIP in phone-sized WebKit using synthetic photos. Checked that draft permissions, photo visibility, and favorites changes control the download links and archive contents.
 - Deployed `87ff47c` to Render. Verified the production HTTPS sign-in gate for both ZIP selections and the updated stylesheet. A rolled-back hosted fixture confirmed the exact JPEG contents of both archives, exclusion of hidden and telemetry files, and draft access restrictions. Automatic SMS remained off.
+
+## Manage viewers
+
+- The owner can list active viewers and cancel unexpired unused links under **Menu → Manage viewers**. Revoking a viewer disables their account, clears their active sessions, and cancels pending Pixel Post jobs that have not started a live send. Existing notification history stays available.
+- Passed 66 gallery and device API tests and five hosted settings tests. Verified owner-only and CSRF-protected controls, preservation of unrelated sessions and used invites, and denial of sign-in, gallery, media, and ZIP access after revocation. A phone-sized WebKit test verified both management actions and failed signup with a canceled link.

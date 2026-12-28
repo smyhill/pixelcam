@@ -4,12 +4,15 @@ import re
 from secrets import token_urlsafe
 
 from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
+from django.contrib.sessions.models import Session
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.http import HttpResponseBadRequest
+from django.http import Http404, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -17,13 +20,21 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import DeliveryPreferencesForm
-from .models import DeliveryPreferences, ViewerInvite
-from .outbox import update_delivery_preferences
+from .models import DeliveryPreferences, PixelPostDryRun, ViewerInvite
+from .outbox import cancel_pending_jobs, update_delivery_preferences
 from .permissions import is_owner
 
 
 def invite_digest(token):
     return sha256(token.encode("ascii")).hexdigest()
+
+
+def unused_viewer_invites():
+    return ViewerInvite.objects.filter(expires_at__gt=timezone.now(), used_at__isnull=True, cancelled_at__isnull=True)
+
+
+def active_viewers():
+    return get_user_model().objects.filter(is_active=True, is_staff=False, is_superuser=False)
 
 
 @never_cache
@@ -65,8 +76,8 @@ def join_gallery(request):
         else:
             user = None
             with transaction.atomic():
-                invite = ViewerInvite.objects.select_for_update().filter(
-                    token_digest=invite_digest(token), expires_at__gt=timezone.now(), used_at__isnull=True,
+                invite = unused_viewer_invites().select_for_update().filter(
+                    token_digest=invite_digest(token),
                 ).first()
                 if invite is None:
                     invite_error = True
@@ -84,6 +95,58 @@ def join_gallery(request):
         "account_form": account, "delivery_form": delivery,
         "invite_error": invite_error, "invite_code": token if valid_format and not invite_error else "",
     })
+
+
+@never_cache
+@login_required
+@require_safe
+def manage_viewers(request):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    viewers = active_viewers().only("username").order_by("username", "pk")
+    invites = unused_viewer_invites().select_related("invited_by").only(
+        "invited_by__username", "expires_at",
+    ).order_by("-expires_at", "pk")
+    return render(request, "gallery/manage_viewers.html", {
+        "viewers": Paginator(viewers, 25).get_page(request.GET.get("viewers_page")),
+        "invites": Paginator(invites, 25).get_page(request.GET.get("invites_page")),
+    })
+
+
+@never_cache
+@login_required
+@require_POST
+@transaction.atomic
+def revoke_viewer(request, account_id):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    viewer = get_object_or_404(active_viewers().select_for_update(), pk=account_id)
+    viewer.is_active = False
+    viewer.save(update_fields=["is_active"])
+    cancel_pending_jobs(PixelPostDryRun.objects.filter(viewer=viewer))
+
+    # Django's database sessions store the account ID inside their signed payload.
+    sessions = Session.objects.filter(expire_date__gt=timezone.now()).only("session_key", "session_data")
+    viewer_id = str(viewer.pk)
+    revoked = [session.pk for session in sessions.iterator() if session.get_decoded().get(SESSION_KEY) == viewer_id]
+    Session.objects.filter(pk__in=revoked).delete()
+    messages.success(request, f"Access revoked for {viewer.get_username()}.")
+    return redirect("manage_viewers")
+
+
+@never_cache
+@login_required
+@require_POST
+def cancel_viewer_invite(request):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    digest = request.POST.get("invite", "")
+    if not re.fullmatch(r"[0-9a-f]{64}", digest) or not unused_viewer_invites().filter(pk=digest).update(
+        cancelled_at=timezone.now(),
+    ):
+        raise Http404
+    messages.success(request, "Invite canceled.")
+    return redirect("manage_viewers")
 
 
 def pending_viewer_invites():

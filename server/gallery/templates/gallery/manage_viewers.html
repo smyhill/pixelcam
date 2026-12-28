@@ -1,0 +1,62 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Manage viewers · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <h1>Manage viewers</h1>
+  <p><a href="{% url 'viewer_requests' %}">Review viewer requests</a></p>
+  {% for message in messages %}<p role="status">{{ message }}</p>{% endfor %}
+  <div class="viewer-management">
+    <section aria-labelledby="active-viewers-heading">
+      <h2 id="active-viewers-heading">Active viewers</h2>
+      {% if viewers %}
+        <ul class="viewer-list" role="list">
+          {% for viewer in viewers %}
+            <li class="post-card">
+              <h3>{{ viewer.get_username }}</h3>
+              <form class="share-actions" method="post" action="{% url 'revoke_viewer' viewer.pk %}">
+                {% csrf_token %}
+                <button class="secondary" type="submit" aria-label="Revoke access for {{ viewer.get_username }}">Revoke access</button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>No active viewer accounts.</p>
+      {% endif %}
+      {% if viewers.has_other_pages %}
+        <nav class="library-pages" aria-label="Viewer pages">
+          {% if viewers.has_previous %}<a href="{% querystring viewers_page=viewers.previous_page_number %}">Previous viewers</a>{% endif %}
+          <span>Page {{ viewers.number }} of {{ viewers.paginator.num_pages }}</span>
+          {% if viewers.has_next %}<a href="{% querystring viewers_page=viewers.next_page_number %}">Next viewers</a>{% endif %}
+        </nav>
+      {% endif %}
+    </section>
+    <section aria-labelledby="unused-invites-heading">
+      <h2 id="unused-invites-heading">Unused invites</h2>
+      {% if invites %}
+        <ul class="viewer-list" role="list">
+          {% for invite in invites %}
+            <li class="post-card">
+              <h3>{% if invite.invited_by %}Invited by {{ invite.invited_by.get_username }}{% else %}Invite link{% endif %}</h3>
+              <p class="album-meta">Expires <time datetime="{{ invite.expires_at|date:'c' }}">{{ invite.expires_at|date:'M j, Y, H:i:s T' }}</time></p>
+              <form class="share-actions" method="post" action="{% url 'cancel_viewer_invite' %}">
+                {% csrf_token %}
+                <input type="hidden" name="invite" value="{{ invite.pk }}">
+                <button class="secondary" type="submit">Cancel invite</button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p>No unused invite links.</p>
+      {% endif %}
+      {% if invites.has_other_pages %}
+        <nav class="library-pages" aria-label="Invite pages">
+          {% if invites.has_previous %}<a href="{% querystring invites_page=invites.previous_page_number %}">Newer invites</a>{% endif %}
+          <span>Page {{ invites.number }} of {{ invites.paginator.num_pages }}</span>
+          {% if invites.has_next %}<a href="{% querystring invites_page=invites.next_page_number %}">Older invites</a>{% endif %}
+        </nav>
+      {% endif %}
+    </section>
+  </div>
+{% endblock %}
