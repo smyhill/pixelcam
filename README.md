@@ -69,7 +69,7 @@ When device sync or a microSD import first makes an album with photos ready, Pix
 
 Start the worker with `./tools/gallery run_pixel_post_worker`. Use `--once` to process jobs that are currently due and exit. The worker uses `PUBLIC_BASE_URL` for album links and defaults to `http://127.0.0.1:8000`.
 
-Any signed-in account can open **Menu → Invite a viewer** to create and share a one-use link that expires after seven days. Invitees can create a viewer account to see published albums. They can choose email, text, both, or neither during signup and update their choices under **Delivery preferences**. Use the hosted gallery to invite viewers from other devices.
+Any signed-in account can open **Menu → Invite a viewer** to create and share a one-use link that expires after seven days. Invitees request a viewer account and choose email, text, both, or neither. The owner reviews each signup under **Menu → Viewer requests**. Approved viewers can sign in to see published albums and update their choices under **Delivery preferences**. Use the hosted gallery to invite viewers from other devices.
 
 ## Hosted gallery
 

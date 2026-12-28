@@ -35,6 +35,7 @@
               </div>
               {% if is_pixelcam_owner %}
                 <div class="menu-group">
+                  <a href="{% url 'viewer_requests' %}"{% if page == 'viewer_requests' %} aria-current="page"{% endif %}>Viewer requests</a>
                   <a href="{% url 'sync_status' %}"{% if page == 'sync_status' %} aria-current="page"{% endif %}>Sync status</a>
                   <a href="{% url 'pixel_post_history' %}"{% if page == 'pixel_post_history' %} aria-current="page"{% endif %}>Pixel Post history</a>
                   <a href="{% url 'backups' %}"{% if page == 'backups' %} aria-current="page"{% endif %}>Backups</a>

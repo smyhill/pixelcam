@@ -1,0 +1,34 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Viewer requests · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <h1>Viewer requests</h1>
+  {% if requests %}
+    <p class="album-meta">Approve a request to give this account access to published albums.</p>
+    <ul class="viewer-request-list" role="list">
+      {% for invite in requests %}
+        <li class="post-card">
+          <h2>{{ invite.requested_account.get_username }}</h2>
+          <p class="album-meta">
+            Requested <time datetime="{{ invite.used_at|date:'c' }}">{{ invite.used_at|date:'M j, Y, H:i T' }}</time>
+            {% if invite.invited_by %} · Invited by {{ invite.invited_by.get_username }}{% endif %}
+          </p>
+          <form class="share-actions" method="post" action="{% url 'review_viewer_request' invite.requested_account_id %}">
+            {% csrf_token %}
+            <button class="primary" type="submit" name="decision" value="approved">Approve</button>
+            <button class="secondary" type="submit" name="decision" value="declined">Decline</button>
+          </form>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No viewer requests are waiting for approval.</p>
+  {% endif %}
+  {% if requests.has_other_pages %}
+    <nav class="library-pages" aria-label="Viewer request pages">
+      {% if requests.has_previous %}<a href="?page={{ requests.previous_page_number }}">Older requests</a>{% endif %}
+      <span>Page {{ requests.number }} of {{ requests.paginator.num_pages }}</span>
+      {% if requests.has_next %}<a href="?page={{ requests.next_page_number }}">Newer requests</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

@@ -1,13 +1,18 @@
+from contextlib import closing
 from datetime import timedelta
 import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.test import Client, TestCase
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image
 
-from .models import DeliveryPreferences, ViewerInvite
+from .models import Album, DeliveryPreferences, Photo, ViewerInvite
 
 
 class ViewerInvitationTests(TestCase):
@@ -19,6 +24,7 @@ class ViewerInvitationTests(TestCase):
         self.addCleanup(owner_setting.disable)
         self.invites = reverse("invite_viewer")
         self.join = reverse("join_gallery")
+        self.requests = reverse("viewer_requests")
         self.preferences = reverse("delivery_preferences")
 
     def invite_token(self, sender=None):
@@ -42,19 +48,25 @@ class ViewerInvitationTests(TestCase):
         sender = self.users.create_user("inviting-viewer")
         token = self.invite_token(sender)
         self.assertFalse(ViewerInvite.objects.filter(pk=token).exists())
-        self.assertRedirects(self.client.post(self.join, self.signup(
+        submitted = self.client.post(self.join, self.signup(
             token, email_enabled="on", email="viewer@example.invalid",
             sms_enabled="on", phone="+1 (202) 555-0123",
-        )), reverse("albums"))
+        ))
+        self.assertRedirects(submitted, self.join + "?requested=1")
+        self.assertContains(self.client.get(submitted.url), "Account request submitted")
         viewer = self.users.get(username="new-viewer")
+        self.assertFalse(viewer.is_active)
         self.assertFalse(viewer.is_staff)
         self.assertFalse(viewer.is_superuser)
-        self.assertEqual(self.client.session["_auth_user_id"], str(viewer.pk))
+        self.assertNotIn("_auth_user_id", self.client.session)
         self.assertEqual(viewer.deliverypreferences.email, "viewer@example.invalid")
         self.assertEqual(viewer.deliverypreferences.phone, "+12025550123")
         self.assertIsNotNone(viewer.deliverypreferences.phone_consented_at)
         self.assertIsNone(viewer.deliverypreferences.phone_verified_at)
-        self.assertIsNotNone(ViewerInvite.objects.get().used_at)
+        invite = ViewerInvite.objects.get()
+        self.assertIsNotNone(invite.used_at)
+        self.assertEqual(invite.invited_by, sender)
+        self.assertEqual(invite.requested_account, viewer)
         self.assertContains(Client().post(self.join, self.signup(token, "second-viewer")),
                             "invalid, expired, or already used")
         self.assertFalse(self.users.filter(username="second-viewer").exists())
@@ -70,8 +82,73 @@ class ViewerInvitationTests(TestCase):
         self.assertContains(response, "Enter a mobile number with its country code")
         self.assertFalse(self.users.filter(username="new-viewer").exists())
         self.assertEqual(ViewerInvite.objects.filter(used_at__isnull=True).count(), 2)
-        self.assertRedirects(self.client.post(self.join, self.signup(token)), reverse("albums"))
+        self.assertRedirects(self.client.post(self.join, self.signup(token)), self.join + "?requested=1")
         self.assertTrue(DeliveryPreferences.objects.filter(email="", phone="").exists())
+
+    def test_approval_unlocks_sign_in_and_published_media_only_for_the_requested_viewer(self):
+        sender = self.users.create_user("inviting-viewer")
+        token = self.invite_token(sender)
+        submitted = self.signup(token)
+        self.client.post(self.join, submitted)
+        applicant = self.users.get(username=submitted["account-username"])
+        credentials = {"username": applicant.username, "password": submitted["account-password1"]}
+        decide = reverse("review_viewer_request", args=[applicant.pk])
+
+        with TemporaryDirectory() as media, self.settings(PRIVATE_PHOTOS=Path(media)):
+            album = Album.objects.create(id=uuid4(), title="Published fixture", duration_ms=50, published=True)
+            draft = Album.objects.create(id=uuid4(), duration_ms=50)
+            photo = Photo.objects.create(id=uuid4(), album=album, event_id=uuid4(), offset_ms=10,
+                                         burst_index=0, width=24, height=24, byte_count=1, sha256="0" * 64)
+            album.photo_directory.mkdir()
+            Image.new("RGB", (24, 24), "green").save(photo.file_path)
+            album_url = reverse("album", args=[album.pk])
+            original = reverse("photo", args=[photo.pk])
+            thumb = reverse("photo_thumbnail", args=[photo.pk])
+
+            self.assertFalse(self.client.login(**credentials))
+            for url in (album_url, original, thumb):
+                self.assertRedirects(self.client.get(url), f"/accounts/login/?next={url}", fetch_redirect_response=False)
+
+            owner = Client(enforce_csrf_checks=True)
+            owner.force_login(self.owner)
+            queue = owner.get(self.requests)
+            self.assertContains(queue, "new-viewer")
+            self.assertContains(queue, "Invited by inviting-viewer")
+            self.assertEqual(owner.post(decide, {"decision": "approved"}).status_code, 403)
+            self.assertRedirects(owner.post(decide, {"decision": "approved"},
+                                            headers={"X-CSRFToken": owner.cookies["csrftoken"].value}), self.requests)
+            self.assertNotContains(owner.get(self.requests), "new-viewer")
+            self.assertEqual(ViewerInvite.objects.get(requested_account=applicant).decision, "approved")
+
+            self.assertTrue(self.client.login(**credentials))
+            self.assertContains(self.client.get(album_url), "Published fixture")
+            with closing(self.client.get(original)) as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(b"".join(response.streaming_content), photo.file_path.read_bytes())
+            self.assertEqual(self.client.get(thumb).status_code, 200)
+            self.assertEqual(self.client.get(reverse("album", args=[draft.pk])).status_code, 404)
+        self.assertEqual(mail.outbox, [])
+
+    def test_only_bound_owner_can_review_and_declined_accounts_stay_inactive(self):
+        self.client.post(self.join, self.signup(self.invite_token()))
+        applicant = self.users.get(username="new-viewer")
+        decide = reverse("review_viewer_request", args=[applicant.pk])
+        self.assertRedirects(self.client.get(self.requests), f"/accounts/login/?next={self.requests}")
+        for other in (self.users.create_user("viewer"), self.users.create_superuser("other-admin")):
+            self.client.force_login(other)
+            self.assertNotContains(self.client.get(reverse("albums")), f'href="{self.requests}"')
+            self.assertEqual(self.client.get(self.requests).status_code, 403)
+            self.assertEqual(self.client.post(decide, {"decision": "approved"}).status_code, 403)
+        applicant.refresh_from_db()
+        self.assertFalse(applicant.is_active)
+        self.client.force_login(self.owner)
+        self.assertEqual(self.client.get(decide).status_code, 405)
+        self.assertRedirects(self.client.post(decide, {"decision": "declined"}), self.requests)
+        self.assertEqual(self.client.post(decide, {"decision": "approved"}).status_code, 404)
+        self.assertNotContains(self.client.get(self.requests), "new-viewer")
+        applicant.refresh_from_db()
+        self.assertFalse(applicant.is_active)
+        self.assertEqual(ViewerInvite.objects.get(requested_account=applicant).decision, "declined")
 
     def test_viewers_can_change_their_own_preferences(self):
         viewer = self.users.create_user("viewer")

@@ -31,6 +31,8 @@ urlpatterns = [
     path("accounts/login/", auth.LoginView.as_view(), name="login"),
     path("accounts/logout/", auth.LogoutView.as_view(), name="logout"),
     path("accounts/invites/", accounts.invite_viewer, name="invite_viewer"),
+    path("accounts/requests/", accounts.viewer_requests, name="viewer_requests"),
+    path("accounts/requests/<int:account_id>/", accounts.review_viewer_request, name="review_viewer_request"),
     path("accounts/delivery/", accounts.delivery_preferences, name="delivery_preferences"),
     path("join/", accounts.join_gallery, name="join_gallery"),
     path("admin/", admin.site.urls),

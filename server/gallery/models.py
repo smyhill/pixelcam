@@ -122,9 +122,18 @@ class SessionTelemetry(models.Model):
 
 
 class ViewerInvite(models.Model):
+    class Decision(models.TextChoices):
+        APPROVED = "approved", "Approved"
+        DECLINED = "declined", "Declined"
+
     token_digest = models.CharField(primary_key=True, max_length=64, editable=False)
     expires_at = models.DateTimeField()
     used_at = models.DateTimeField(null=True)
+    invited_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+                                   related_name="issued_viewer_invites")
+    requested_account = models.OneToOneField(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL,
+                                            related_name="viewer_signup_invite")
+    decision = models.CharField(max_length=8, choices=Decision.choices, blank=True, default="")
 
 
 class DeliveryPreferences(models.Model):

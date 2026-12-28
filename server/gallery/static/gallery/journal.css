@@ -75,6 +75,7 @@ a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visibl
   box-shadow: var(--panel-shadow);
 }
 .menu-group + .menu-group { border-top: 1px solid var(--edge); padding-top: .3rem; margin-top: .3rem; }
+.account-menu { max-height: calc(100dvh - 5.5rem); overflow-y: auto; overscroll-behavior: contain; }
 .account-menu a, .account-menu button {
   display: flex;
   align-items: center;
@@ -438,7 +439,8 @@ button { cursor: pointer; font: inherit; }
 .post-outbox { margin-top: 1rem; }
 .post-outbox table { width: 100%; margin-block: .75rem; border-collapse: collapse; text-align: left; }
 .post-outbox th, .post-outbox td { padding: .55rem .5rem; border-bottom: 1px solid var(--edge); }
-.delivery-history { display: grid; gap: .6rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.delivery-history, .viewer-request-list { display: grid; gap: .6rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.viewer-request-list h2 { margin-bottom: .4rem; font-size: 1.2rem; }
 .delivery-entry { padding: .85rem 1rem; }
 .delivery-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; }
 .delivery-heading h2 { font-size: 1.2rem; }

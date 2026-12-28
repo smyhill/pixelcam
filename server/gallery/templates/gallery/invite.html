@@ -3,7 +3,7 @@
 {% block content %}
   <a class="back" href="{% url 'albums' %}">← Albums</a>
   <h1>Invite a viewer</h1>
-  <p>Invite someone to create a PixelCam account and see published albums. The link expires in seven days and can be used once.</p>
+  <p>Invite someone to request a PixelCam account. The owner approves new accounts before they can see published albums. The link expires in seven days and can be used once.</p>
   {% if invite_url %}
     <div class="account-form" data-link-share>
       <label for="invite-link">Invite link</label>

@@ -48,20 +48,37 @@ class HostedGalleryTests(TestCase):
         response = self.browser.post(url, {"username": "another-fixture-viewer", "password": "incorrect"})
         self.assertEqual(response.status_code, 200)
 
-    def test_invited_viewer_gets_a_secure_session_with_multiple_auth_backends(self):
+    def test_invited_viewer_gets_a_secure_session_only_after_approval(self):
+        users = get_user_model().objects
+        owner = users.create_superuser("fixture-owner")
         token = token_urlsafe(32)
         ViewerInvite.objects.create(token_digest=invite_digest(token),
                                    expires_at=timezone.now() + timedelta(days=1))
-        response = self.browser.post(reverse("join_gallery"), {
+        join = reverse("join_gallery")
+        response = self.browser.post(join, {
             "invite": token,
             "account-username": "fixture-viewer",
             "account-password1": "fictional-account-password-41",
             "account-password2": "fictional-account-password-41",
         })
+        self.assertRedirects(response, join + "?requested=1", fetch_redirect_response=False)
+        self.assertNotIn("sessionid", response.cookies)
+        viewer = users.get(username="fixture-viewer")
+        self.assertFalse(viewer.is_active)
+        self.assertFalse(viewer.is_staff)
+        login = reverse("login")
+        credentials = {"username": viewer.username, "password": "fictional-account-password-41"}
+        self.assertEqual(self.browser.post(login, credentials).status_code, 200)
+        self.assertNotIn("_auth_user_id", self.browser.session)
+        approver = Client(HTTP_HOST="pixelcam.example.test", HTTP_X_FORWARDED_PROTO="https")
+        approver.force_login(owner, backend="django.contrib.auth.backends.ModelBackend")
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            decision = reverse("review_viewer_request", args=[viewer.pk])
+            self.assertEqual(approver.post(decision, {"decision": "approved"}).status_code, 302)
+        response = self.browser.post(login, credentials)
         self.assertRedirects(response, reverse("albums"), fetch_redirect_response=False)
         self.assertTrue(response.cookies["sessionid"]["secure"])
         self.assertTrue(response.cookies["sessionid"]["httponly"])
-        self.assertFalse(get_user_model().objects.get(username="fixture-viewer").is_staff)
 
     @override_settings(ALLOWED_HOSTS=["pixelcam-preview.onrender.com"])
     def test_viewer_invites_use_the_custom_domain_from_the_render_hostname(self):

@@ -342,3 +342,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The header toggle shows **Close menu** while the menu is open. Outside pointer input dismisses the navigation or album share popover, including taps on plain page content. Escape returns keyboard focus to the toggle.
 - Verified background taps, pointer input without a click, the close toggle, and normal navigation and sharing in iPhone-sized WebKit. Verified outside clicks and Escape in desktop Chromium. Passed 57 gallery and device API tests and five hosted settings tests.
 - Deployed `a2745d0` to Render. Verified the new owner menu markup on the deployed service and the matching fingerprinted JavaScript and CSS over HTTPS. Automatic SMS remained off.
+
+## Owner approval for viewer signups
+
+- A valid single-use invite creates an inactive viewer account and preserves its signup delivery preferences. The linked request appears under the bound owner's **Menu → Viewer requests**, with the inviting account when known. The owner can approve or decline. An approval activates the account, and a decline leaves it inactive.
+- Existing accounts retain their current access, and unused links remain redeemable as approval requests. Creating invites is still available to signed-in viewers. Requests send no notifications.
+- Passed 59 gallery and device API tests and five hosted settings tests. Verified that pending applicants cannot sign in or open published photos by URL, owner approval requires CSRF, and unrelated staff and superusers cannot review requests. An iPhone-sized browser exercised signup, approval, and sign-in with a synthetic viewer.

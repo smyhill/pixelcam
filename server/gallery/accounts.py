@@ -4,19 +4,22 @@ import re
 from secrets import token_urlsafe
 
 from django.conf import settings
-from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
+from django.core.exceptions import PermissionDenied
+from django.core.paginator import Paginator
 from django.db import transaction
-from django.shortcuts import redirect, render
+from django.http import HttpResponseBadRequest
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .forms import DeliveryPreferencesForm
 from .models import DeliveryPreferences, ViewerInvite
 from .outbox import update_delivery_preferences
+from .permissions import is_owner
 
 
 def invite_digest(token):
@@ -32,6 +35,7 @@ def invite_viewer(request):
         token = token_urlsafe(32)
         ViewerInvite.objects.create(
             token_digest=invite_digest(token), expires_at=timezone.now() + timedelta(days=7),
+            invited_by=request.user,
         )
         # URL fragments stay out of HTTP requests and access logs.
         join_path = reverse("join_gallery")
@@ -48,6 +52,8 @@ def join_gallery(request):
         return render(request, "gallery/join.html")
 
     submitted = request.POST if request.method == "POST" else None
+    if submitted is None and request.GET.get("requested") == "1":
+        return render(request, "gallery/join.html", {"approval_requested": True})
     account = UserCreationForm(submitted, prefix="account")
     delivery = DeliveryPreferencesForm(submitted, prefix="delivery")
     token = request.POST.get("invite", "").strip()
@@ -59,24 +65,66 @@ def join_gallery(request):
         else:
             user = None
             with transaction.atomic():
-                available = ViewerInvite.objects.filter(
+                invite = ViewerInvite.objects.select_for_update().filter(
                     token_digest=invite_digest(token), expires_at__gt=timezone.now(), used_at__isnull=True,
-                )
-                if not available.exists():
+                ).first()
+                if invite is None:
                     invite_error = True
                 elif all((account.is_valid(), delivery.is_valid())):
-                    if available.update(used_at=timezone.now()):
-                        user = account.save()
-                        update_delivery_preferences(user, delivery.destinations())
-                    else:
-                        invite_error = True
+                    user = account.save(commit=False)
+                    user.is_active = False
+                    user.save()
+                    update_delivery_preferences(user, delivery.destinations())
+                    invite.used_at = timezone.now()
+                    invite.requested_account = user
+                    invite.save(update_fields=["used_at", "requested_account"])
             if user is not None:
-                login(request, user, backend="django.contrib.auth.backends.ModelBackend")
-                return redirect("albums")
+                return redirect(reverse("join_gallery") + "?requested=1")
     return render(request, "gallery/join.html", {
         "account_form": account, "delivery_form": delivery,
         "invite_error": invite_error, "invite_code": token if valid_format and not invite_error else "",
     })
+
+
+def pending_viewer_invites():
+    return ViewerInvite.objects.filter(
+        decision="", requested_account__is_active=False,
+        requested_account__is_staff=False, requested_account__is_superuser=False,
+    )
+
+
+@never_cache
+@login_required
+@require_safe
+def viewer_requests(request):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    invites = pending_viewer_invites().select_related("requested_account", "invited_by").only(
+        "requested_account__username", "invited_by__username", "used_at",
+    ).order_by("used_at", "pk")
+    return render(request, "gallery/viewer_requests.html", {
+        "requests": Paginator(invites, 25).get_page(request.GET.get("page")),
+    })
+
+
+@never_cache
+@login_required
+@require_POST
+@transaction.atomic
+def review_viewer_request(request, account_id):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    decision = request.POST.get("decision")
+    if decision not in ViewerInvite.Decision.values:
+        return HttpResponseBadRequest("Choose whether to approve or decline the request.")
+    invite = get_object_or_404(pending_viewer_invites().select_for_update(), requested_account_id=account_id)
+    if decision == ViewerInvite.Decision.APPROVED:
+        account = invite.requested_account
+        account.is_active = True
+        account.save(update_fields=["is_active"])
+    invite.decision = decision
+    invite.save(update_fields=["decision"])
+    return redirect("viewer_requests")
 
 
 @never_cache
