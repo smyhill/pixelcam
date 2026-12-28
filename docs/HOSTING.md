@@ -3,7 +3,7 @@
 ## Deploy the gallery
 
 1. Sign in to Render, connect GitHub, and open the [PixelCam Blueprint](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fsmyhill%2Fpixelcam). Use `main` and leave the Blueprint path as `render.yaml`.
-2. Review the plan and apply it. The Blueprint specifies one 512 MB web service and a 20 GB persistent disk mounted at `/var/data`. The base estimate is $12/month on the Hobby workspace before tax, usage overages, or extra domains. Use the price shown in your account when approving it. [Render pricing](https://render.com/pricing)
+2. Review the plan and apply it. The Blueprint specifies one 512 MB web service and a 30 GB persistent disk mounted at `/var/data`. The base estimate is $14.50/month on the Hobby workspace before tax, usage overages, or extra domains. Use the price shown in your account when approving it. [Render pricing](https://render.com/pricing)
 3. Wait for the service to show **Live**. Visit its `onrender.com` address and check that the sign-in page loads and `/healthz` returns `ok`. The first deploy starts with an empty database. Pixel Post uses dry runs.
 
 Render generates the Django secret. The build installs pinned dependencies and collects static files. Startup initializes SQLite WAL mode and applies migrations on the persistent disk before running Gunicorn and the dry-run worker together. Source pushes and deployment approvals are separate so a push to `main` can be reviewed before a deployment restarts the service. [Render persistent disks](https://render.com/docs/disks) · [Render deploys](https://render.com/docs/deploys)
