@@ -312,3 +312,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Added an owner-only history under **Menu → Pixel Post history** and linked it from each album's Pixel Post preview. It lists review alerts and viewer notifications newest first, with their album, channel, account, preview or live mode, queue time, and current status. The page is read-only and uses the existing outbox records.
 - Passed 52 gallery and device API tests and five hosted settings tests. At phone widths, verified both pages of history, album and preview links, and that viewers cannot see the menu item or open the page. The dry-run worker processed synthetic owner SMS, viewer SMS, and email jobs. A simulated uncertain live result stayed untouched and no real messages were sent.
 - Deployed `7fb5a5d` to Render with live SMS disabled. Verified over HTTPS that signed-out access redirects to sign-in, the history response prohibits caching, and the deployed stylesheet matches the release. The synthetic dry-run and role tests used an isolated gallery.
+
+## Owner SMS approval recheck
+
+- The support thread in the Workspace inbox had no approval reply. The hosted no-send preflight passed with 1,700 credits.
+- With Simon's approval, attempted one live owner-only SMS using the existing private synthetic draft while automatic sending remained disabled. Textbelt rejected the request for a URL restriction and returned no message ID. The no-send preflight still reported 1,700 credits afterward.
