@@ -1,6 +1,7 @@
 from datetime import timedelta
 from hashlib import sha256
 from io import StringIO
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -304,3 +305,19 @@ class PixelPostOutboxTests(TestCase):
             "key": ["private-key"], "phone": ["+12025550123"],
             "message": ["PixelCam test"], "sender": ["PixelCam"],
         })
+
+    def test_textbelt_preflight_uses_test_mode_and_only_prints_the_balance(self):
+        output = StringIO()
+        with self.settings(PUBLIC_BASE_URL="https://pixelcam.example.test"), patch.dict(os.environ, {
+            "PIXELCAM_TEXTBELT_KEY": "private-key", "PIXELCAM_OWNER_REVIEW_PHONE": "+12025550123",
+        }), patch("gallery.textbelt.build_opener") as opener:
+            open_request = opener.return_value.open
+            response = open_request.return_value.__enter__.return_value
+            response.read.return_value = b'{"success":true,"quotaRemaining":50}'
+            call_command("check_pixel_post_sms", stdout=output)
+        request, = open_request.call_args.args
+        form = parse_qs(request.data.decode())
+        self.assertEqual(form["key"], ["private-key_test"])
+        self.assertEqual(form["phone"], ["+12025550123"])
+        self.assertIn("https://pixelcam.example.test/albums/00000000-0000-0000-0000-000000000000/", form["message"][0])
+        self.assertEqual(output.getvalue().strip(), "Textbelt test passed. Credits remaining: 50. No SMS sent.")

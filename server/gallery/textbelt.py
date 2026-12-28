@@ -17,7 +17,7 @@ class RejectRedirects(HTTPRedirectHandler):
         return None
 
 
-def send_text(key, phone, message):
+def _submit_text(key, phone, message):
     body = urlencode({"key": key, "phone": phone, "message": message, "sender": "PixelCam"}).encode()
     request = Request("https://textbelt.com/text", data=body, headers={
         "Content-Type": "application/x-www-form-urlencoded",
@@ -31,7 +31,22 @@ def send_text(key, phone, message):
         raise SMSOutcomeUnknown
     if result.get("success") is False:
         raise SMSRejected
+    if result.get("success") is not True:
+        raise SMSOutcomeUnknown
+    return result
+
+
+def check_text(key, phone, message):
+    result = _submit_text(f"{key}_test", phone, message)
+    credits = result.get("quotaRemaining")
+    if type(credits) is not int or credits < 0:
+        raise SMSOutcomeUnknown
+    return credits
+
+
+def send_text(key, phone, message):
+    result = _submit_text(key, phone, message)
     provider_id = str(result.get("textId", ""))
-    if result.get("success") is not True or not re.fullmatch(r"[0-9]{1,32}", provider_id):
+    if not re.fullmatch(r"[0-9]{1,32}", provider_id):
         raise SMSOutcomeUnknown
     return provider_id
