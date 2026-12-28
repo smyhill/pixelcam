@@ -239,6 +239,9 @@ class GalleryImportTests(TestCase):
         download = reverse("download", args=[hidden.pk])
         target = f"{album_url}#photo-{hidden.pk}"
         with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.assertContains(self.client.get(album_url), "data-viewer-visibility")
+            self.assertNotContains(staff.get(album_url), "data-viewer-visibility")
+            self.assertNotContains(staff.get(album_url), 'value="hide"')
             self.assertEqual(member.post(review, {"action": "hide"}).status_code, 403)
             self.assertEqual(staff.post(review, {"action": "hide"}).status_code, 403)
             self.assertRedirects(self.client.post(review, {"action": "hide"}), target)
@@ -250,9 +253,13 @@ class GalleryImportTests(TestCase):
             with closing(self.client.get(download)) as response:
                 self.assertEqual(b"".join(response.streaming_content), self.image.read_bytes())
             self.assertEqual(staff.get(original).status_code, 404)
+            self.assertEqual(staff.post(review, {"action": "show"}).status_code, 404)
+            self.assertEqual(member.post(review, {"action": "show"}).status_code, 403)
+            self.assertNotContains(staff.get(album_url), "Restore photo")
             self.assertRedirects(self.client.post(publish, {"action": "publish"}), album_url)
 
             self.assertNotContains(member.get(album_url), str(hidden.pk))
+            self.assertNotContains(member.get(album_url), "data-viewer-visibility")
             self.assertNotContains(member.get(f"{album_url}?photos=favorites"), str(hidden.pk))
             self.assertNotContains(member.get(reverse("albums")), str(hidden.pk))
             self.assertContains(member.get(album_url), '<span id="album-photo-count">1 photo</span>', html=True)
@@ -375,6 +382,7 @@ class GalleryImportTests(TestCase):
         users = get_user_model().objects
         owner = users.create_superuser("owner")
         staff = users.create_user("staff", is_staff=True)
+        other_admin = users.create_superuser("other-admin")
         viewer = users.create_user("viewer")
         library = reverse("photo_library")
         review = reverse("photo_review", args=[other_draft.pk, others[0].pk])
@@ -382,17 +390,21 @@ class GalleryImportTests(TestCase):
         headers = {"Accept": "application/json"}
 
         with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
-            self.client.force_login(viewer)
-            self.assertNotContains(self.client.get(library), "data-viewer-favorite")
-            self.assertEqual(self.client.post(review, {"view": "library", "action": "hide"}, headers=headers).status_code, 403)
-            self.client.force_login(staff)
-            self.assertNotContains(self.client.get(library), "data-viewer-favorite")
-            self.assertEqual(self.client.post(review, {"view": "library", "action": "favorite"}, headers=headers).status_code, 403)
+            for user in (viewer, staff, other_admin):
+                with self.subTest(user=user.username):
+                    self.client.force_login(user)
+                    page = self.client.get(library)
+                    self.assertNotContains(page, "data-viewer-favorite")
+                    self.assertNotContains(page, "data-viewer-visibility")
+                    for action in ("favorite", "hide", "show"):
+                        response = self.client.post(review, {"view": "library", "action": action}, headers=headers)
+                        self.assertEqual(response.status_code, 403)
 
             owner_client = Client(enforce_csrf_checks=True)
             owner_client.force_login(owner)
             page = owner_client.get(library)
             self.assertContains(page, "data-viewer-favorite")
+            self.assertContains(page, "data-viewer-visibility")
             self.assertContains(page, review)
             self.assertNotContains(page, published_review)
             favorite_data = {"view": "library", "action": "favorite"}
