@@ -305,3 +305,4 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The selected segment glides between Albums and Photos while the gallery content slides in the same direction. Both tabs keep their usual links, server-rendered pages, and browser history. Reduced-motion settings disable the animation.
 - Verified both slide directions in Chromium at 320px and WebKit at 390px against an isolated gallery with synthetic images. Checked Back, photo pagination, opening the swipe viewer, viewer access, and reduced motion. Passed 50 gallery and device API tests and five hosted settings tests with fresh static assets.
+- Deployed `74a9d0f` to Render and verified that both fingerprinted stylesheets served over HTTPS on `pixelcam.myhill.net` match the release.
