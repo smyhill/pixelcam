@@ -43,13 +43,15 @@ class ViewerInvitationTests(TestCase):
         self.assertFalse(ViewerInvite.objects.filter(pk=token).exists())
         self.assertRedirects(self.client.post(self.join, self.signup(
             token, email_enabled="on", email="viewer@example.invalid",
-            mms_enabled="on", phone="+1 (202) 555-0123",
+            sms_enabled="on", phone="+1 (202) 555-0123",
         )), reverse("albums"))
         viewer = self.users.get(username="new-viewer")
         self.assertFalse(viewer.is_staff)
         self.assertEqual(self.client.session["_auth_user_id"], str(viewer.pk))
         self.assertEqual(viewer.deliverypreferences.email, "viewer@example.invalid")
         self.assertEqual(viewer.deliverypreferences.phone, "+12025550123")
+        self.assertIsNotNone(viewer.deliverypreferences.phone_consented_at)
+        self.assertIsNone(viewer.deliverypreferences.phone_verified_at)
         self.assertIsNotNone(ViewerInvite.objects.get().used_at)
         self.assertContains(Client().post(self.join, self.signup(token, "second-viewer")),
                             "invalid, expired, or already used")
@@ -62,7 +64,7 @@ class ViewerInvitationTests(TestCase):
         self.assertContains(self.client.post(self.join, self.signup(expired)), "invalid, expired, or already used")
         self.assertContains(self.client.post(self.join, self.signup("")), "invalid, expired, or already used")
         token = self.invite_token()
-        response = self.client.post(self.join, self.signup(token, mms_enabled="on", phone="123"))
+        response = self.client.post(self.join, self.signup(token, sms_enabled="on", phone="123"))
         self.assertContains(response, "Enter a mobile number with its country code")
         self.assertFalse(self.users.filter(username="new-viewer").exists())
         self.assertEqual(ViewerInvite.objects.filter(used_at__isnull=True).count(), 2)
@@ -83,7 +85,7 @@ class ViewerInvitationTests(TestCase):
         self.assertEqual(viewer.deliverypreferences.email, "viewer@example.invalid")
         self.assertEqual(viewer.deliverypreferences.phone, "")
         self.assertRedirects(self.client.post(self.preferences, {
-            "email": "viewer@example.invalid", "mms_enabled": "on", "phone": "+12025550123",
+            "email": "viewer@example.invalid", "sms_enabled": "on", "phone": "+12025550123",
         }), self.preferences + "?saved=1")
         viewer.deliverypreferences.refresh_from_db()
         self.assertEqual(viewer.deliverypreferences.email, "")

@@ -10,12 +10,13 @@ from django.utils import timezone
 
 from .models import Album, DeliveryPreferences, PixelPostDryRun
 from .permissions import is_owner
-from .pixel_post import email_preview, message_context, owner_review_text, preview_jpeg
+from .pixel_post import email_preview, message_context, owner_review_text, preview_jpeg, viewer_text
+from .textbelt import SMSOutcomeUnknown, SMSRejected, send_text
 
 
 CHANNEL_FIELDS = {
     PixelPostDryRun.Channel.EMAIL: "email",
-    PixelPostDryRun.Channel.MMS: "phone",
+    PixelPostDryRun.Channel.VIEWER_SMS: "phone",
 }
 Status = PixelPostDryRun.Status
 MANUAL_RETRY = (Status.NEEDS_COVER, Status.FAILED)
@@ -26,7 +27,7 @@ LEASE_DURATION = timedelta(seconds=30)
 
 
 def _cancel_jobs(jobs):
-    jobs.filter(status__in=CANCELLABLE).update(
+    jobs.filter(status__in=CANCELLABLE, sms_started_at__isnull=True).update(
         status=Status.CANCELLED, claim_token=None, lease_expires_at=None,
     )
 
@@ -34,7 +35,10 @@ def _cancel_jobs(jobs):
 def queue_owner_review(album):
     owner = get_user_model().objects.filter(pk=settings.PIXELCAM_OWNER_USER_ID).first()
     if owner is not None and is_owner(owner):
-        album.pixel_post_dry_runs.get_or_create(viewer=owner, channel=PixelPostDryRun.Channel.REVIEW_SMS)
+        album.pixel_post_dry_runs.get_or_create(
+            viewer=owner, channel=PixelPostDryRun.Channel.REVIEW_SMS,
+            defaults={"live_sms": bool(settings.PIXELCAM_TEXTBELT_KEY and settings.PIXELCAM_OWNER_REVIEW_PHONE)},
+        )
 
 
 @transaction.atomic
@@ -57,16 +61,22 @@ def set_album_publication(album_id, published):
         for channel, field in CHANNEL_FIELDS.items():
             if not getattr(preference, field):
                 continue
+            is_text = channel == PixelPostDryRun.Channel.VIEWER_SMS
+            if is_text and not preference.phone_consented_at:
+                continue
+            live_sms = bool(is_text and settings.PIXELCAM_TEXTBELT_KEY and preference.phone_verified_at)
             job, _ = album.pixel_post_dry_runs.get_or_create(
-                viewer_id=preference.user_id, channel=channel, defaults={"photo": photo},
+                viewer_id=preference.user_id, channel=channel,
+                defaults={"photo": None if is_text else photo, "live_sms": live_sms},
             )
             if job.status == Status.CANCELLED:
-                job.photo = photo
+                job.photo = None if is_text else photo
+                job.live_sms = live_sms
                 job.status = Status.QUEUED
                 job.queued_at = timezone.now()
                 job.next_attempt_at = job.queued_at
                 job.attempts = 0
-                job.save(update_fields=["photo", "status", "queued_at", "next_attempt_at", "attempts"])
+                job.save(update_fields=["photo", "live_sms", "status", "queued_at", "next_attempt_at", "attempts"])
 
 
 @transaction.atomic
@@ -76,28 +86,53 @@ def update_delivery_preferences(user, destinations):
                if getattr(preferences, field) != destinations[field]]
     if changed:
         _cancel_jobs(PixelPostDryRun.objects.filter(viewer=user, channel__in=changed))
+    if preferences.phone != destinations["phone"]:
+        preferences.phone_consented_at = None
+        preferences.phone_verified_at = None
     preferences.email = destinations["email"]
     preferences.phone = destinations["phone"]
-    preferences.save(update_fields=["email", "phone"])
+    if preferences.phone and preferences.phone_consented_at is None:
+        preferences.phone_consented_at = timezone.now()
+    preferences.save(update_fields=["email", "phone", "phone_consented_at", "phone_verified_at"])
 
 
 def _eligible(job):
     if not job.album.ready:
         return False
     if job.channel == PixelPostDryRun.Channel.REVIEW_SMS:
-        return not job.album.published and is_owner(job.viewer)
+        return not job.album.published and is_owner(job.viewer) and (
+            not job.live_sms or (settings.PIXELCAM_TEXTBELT_KEY and settings.PIXELCAM_OWNER_REVIEW_PHONE))
     preference = getattr(job.viewer, "deliverypreferences", None)
-    return (job.album.published and job.viewer.is_active and not job.viewer.is_staff
-            and preference is not None and bool(getattr(preference, CHANNEL_FIELDS[job.channel])))
+    if not (job.album.published and job.viewer.is_active and not job.viewer.is_staff and preference):
+        return False
+    if job.channel == PixelPostDryRun.Channel.VIEWER_SMS:
+        return bool(preference.phone and preference.phone_consented_at and (
+            not job.live_sms or (settings.PIXELCAM_TEXTBELT_KEY and preference.phone_verified_at)))
+    return job.channel == PixelPostDryRun.Channel.EMAIL and bool(preference.email)
 
 
-def _save_result(job, status, payload_bytes=None, retry_after=0):
+def _save_result(job, status, payload_bytes=None, retry_after=0, provider_id=""):
     job.status = status
     job.payload_bytes = payload_bytes
     job.claim_token = None
     job.lease_expires_at = None
     job.next_attempt_at = timezone.now() + timedelta(seconds=retry_after)
-    job.save(update_fields=["status", "payload_bytes", "claim_token", "lease_expires_at", "next_attempt_at"])
+    job.provider_id = provider_id
+    job.save(update_fields=["status", "payload_bytes", "claim_token", "lease_expires_at", "next_attempt_at", "provider_id"])
+
+
+def _reserve_sms(job, now):
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    if PixelPostDryRun.objects.filter(sms_started_at__gte=today).count() >= settings.PIXELCAM_SMS_DAILY_LIMIT:
+        _save_result(job, Status.LIMIT)
+        return False
+    last = PixelPostDryRun.objects.order_by("-sms_started_at").values_list("sms_started_at", flat=True).first()
+    if last is not None and last + timedelta(seconds=1) > now:
+        _save_result(job, Status.QUEUED, retry_after=1)
+        return False
+    # Persist the attempt before making the external call so a restart cannot send it twice.
+    job.sms_started_at = now
+    return True
 
 
 @transaction.atomic
@@ -107,53 +142,54 @@ def _claim_job(due, job_id):
     ).filter(pk=job_id).first()
     if job is None:
         return None
-    if not _eligible(job):
+    if job.sms_started_at is not None:
+        _save_result(job, Status.UNCERTAIN)
+    elif not _eligible(job):
         _save_result(job, Status.CANCELLED)
     elif job.attempts >= MAX_ATTEMPTS:
         _save_result(job, Status.FAILED)
-    else:
+    elif not job.live_sms or _reserve_sms(job, timezone.now()):
         job.status = Status.RUNNING
         job.attempts += 1
         job.claim_token = uuid4()
         job.lease_expires_at = timezone.now() + LEASE_DURATION
-        job.save(update_fields=["status", "attempts", "claim_token", "lease_expires_at"])
+        job.save(update_fields=["status", "attempts", "claim_token", "lease_expires_at", "sms_started_at"])
     return job
 
 
 @transaction.atomic
-def _finish_job(claimed, status, payload_bytes, retry_after):
+def _finish_job(claimed, status, payload_bytes, retry_after, *, provider_id=""):
     job = PixelPostDryRun.objects.select_for_update().select_related(
         "album", "viewer__deliverypreferences",
     ).filter(pk=claimed.pk, status=Status.RUNNING, claim_token=claimed.claim_token).first()
     if job is None:
         return
-    if not _eligible(job):
+    if not job.live_sms and not _eligible(job):
         _save_result(job, Status.CANCELLED)
     else:
-        _save_result(job, status, payload_bytes, retry_after)
+        _save_result(job, status, payload_bytes, retry_after, provider_id)
 
 
 def _render_job(job, base_url):
     album_url = base_url.rstrip("/") + reverse("album", args=[job.album_id])
     if job.channel == PixelPostDryRun.Channel.REVIEW_SMS:
         return Status.COMPLETE, len(owner_review_text(album_url).encode())
+    if job.channel == PixelPostDryRun.Channel.VIEWER_SMS:
+        return Status.COMPLETE, len(viewer_text(album_url).encode())
     context = message_context(job.album, album_url)
     jpeg = preview_jpeg(job.photo, retry_io=True)
-    if job.channel == PixelPostDryRun.Channel.EMAIL:
-        return Status.COMPLETE, len(email_preview(context, jpeg))
-    if jpeg is None:
-        return Status.NEEDS_COVER, None
-    mms_text = f"{context['mms_caption']}\n{album_url}".encode()
-    return Status.COMPLETE, len(mms_text) + len(jpeg)
+    return Status.COMPLETE, len(email_preview(context, jpeg))
 
 
-def process_next_dry_run(base_url, *, album_id=None):
+def process_next_job(base_url, *, album_id=None, include_live_sms=False):
     now = timezone.now()
     due = PixelPostDryRun.objects.filter(
         Q(status=Status.QUEUED, next_attempt_at__lte=now) | Q(status=Status.RUNNING, lease_expires_at__lte=now),
     )
     if album_id is not None:
         due = due.filter(album_id=album_id)
+    if not include_live_sms:
+        due = due.filter(live_sms=False)
     job_id = due.order_by("queued_at", "pk").values_list("pk", flat=True).first()
     if job_id is None:
         return False
@@ -161,6 +197,26 @@ def process_next_dry_run(base_url, *, album_id=None):
     if job is None:
         return False
     if job.status != Status.RUNNING:
+        return True
+
+    if job.live_sms:
+        album_url = base_url.rstrip("/") + reverse("album", args=[job.album_id])
+        if job.channel == PixelPostDryRun.Channel.REVIEW_SMS:
+            destination = settings.PIXELCAM_OWNER_REVIEW_PHONE
+            text = owner_review_text(album_url)
+        else:
+            destination = job.viewer.deliverypreferences.phone
+            text = viewer_text(album_url)
+        provider_id = ""
+        try:
+            provider_id = send_text(settings.PIXELCAM_TEXTBELT_KEY, destination, text)
+        except SMSRejected:
+            status = Status.REJECTED
+        except SMSOutcomeUnknown:
+            status = Status.UNCERTAIN
+        else:
+            status = Status.ACCEPTED
+        _finish_job(job, status, len(text.encode()), 0, provider_id=provider_id)
         return True
 
     retry_after = 0
@@ -188,5 +244,5 @@ def run_album_dry_runs(album_id, base_url):
         jobs.filter(status__in=MANUAL_RETRY).update(
             status=Status.QUEUED, attempts=0, next_attempt_at=timezone.now(),
         )
-    while process_next_dry_run(base_url, album_id=album_id):
+    while process_next_job(base_url, album_id=album_id):
         pass

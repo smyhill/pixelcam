@@ -4,6 +4,7 @@ from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from urllib.parse import parse_qs
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -16,8 +17,10 @@ from PIL import Image
 
 from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun
 from .outbox import (
-    MAX_ATTEMPTS, RETRY_DELAYS, _claim_job, _finish_job, process_next_dry_run, update_delivery_preferences,
+    MAX_ATTEMPTS, RETRY_DELAYS, _claim_job, _finish_job, process_next_job, queue_owner_review,
+    update_delivery_preferences,
 )
+from .textbelt import SMSOutcomeUnknown, send_text
 
 
 class PixelPostOutboxTests(TestCase):
@@ -46,13 +49,13 @@ class PixelPostOutboxTests(TestCase):
 
     def subscribe(self, username, *, email="", phone="", **account_fields):
         viewer = self.users.create_user(username, **account_fields)
-        DeliveryPreferences.objects.create(user=viewer, email=email, phone=phone)
+        update_delivery_preferences(viewer, {"email": email, "phone": phone})
         return viewer
 
     def test_publish_queues_each_opted_in_channel_only_once_and_runs_locally(self):
         both = self.subscribe("both", email="both@example.invalid", phone="+12025550123")
         email = self.subscribe("email", email="email@example.invalid")
-        mms = self.subscribe("mms", phone="+12025550124")
+        sms = self.subscribe("sms", phone="+12025550124")
         self.subscribe("neither")
         self.subscribe("inactive", email="inactive@example.invalid", is_active=False)
         staff = self.subscribe("staff", email="staff@example.invalid", is_staff=True)
@@ -60,7 +63,7 @@ class PixelPostOutboxTests(TestCase):
         for _ in range(2):
             self.assertEqual(self.client.post(self.publication, {"action": "publish"}).status_code, 302)
 
-        expected = {(both.pk, "email"), (both.pk, "mms"), (email.pk, "email"), (mms.pk, "mms")}
+        expected = {(both.pk, "email"), (both.pk, "text"), (email.pk, "email"), (sms.pk, "text")}
         self.assertEqual(set(PixelPostDryRun.objects.values_list("viewer_id", "channel")), expected)
         self.assertEqual(PixelPostDryRun.objects.filter(status="queued").count(), 4)
         preview = self.client.get(self.preview)
@@ -100,19 +103,15 @@ class PixelPostOutboxTests(TestCase):
         self.client.post(self.publication, {"action": "publish"})
         self.assertEqual(set(PixelPostDryRun.objects.values_list("pk", flat=True)), original_ids)
         self.assertEqual(PixelPostDryRun.objects.filter(status="queued").count(), 2)
-        self.assertEqual(PixelPostDryRun.objects.get(channel="mms").status, "cancelled")
+        self.assertEqual(PixelPostDryRun.objects.get(channel="text").status, "cancelled")
 
-    def test_missing_cover_blocks_mms_but_email_dry_run_can_complete(self):
+    def test_missing_cover_allows_link_only_text_and_email_dry_runs(self):
         self.subscribe("both", email="both@example.invalid", phone="+12025550123")
         self.client.post(self.publication, {"action": "publish"})
-        original = self.image.read_bytes()
         self.image.unlink()
         self.client.post(self.run)
         self.assertEqual(PixelPostDryRun.objects.get(channel="email").status, "complete")
-        self.assertEqual(PixelPostDryRun.objects.get(channel="mms").status, "needs_cover")
-        self.image.write_bytes(original)
-        self.client.post(self.run)
-        self.assertEqual(PixelPostDryRun.objects.get(channel="mms").status, "complete")
+        self.assertEqual(PixelPostDryRun.objects.get(channel="text").status, "complete")
         self.assertEqual(mail.outbox, [])
 
     def test_admin_publication_queues_jobs_and_empty_albums_do_not(self):
@@ -135,7 +134,7 @@ class PixelPostOutboxTests(TestCase):
         save = PixelPostDryRun.save
 
         def fail_second_channel(job, *args, **kwargs):
-            if job.channel == PixelPostDryRun.Channel.MMS:
+            if job.channel == PixelPostDryRun.Channel.VIEWER_SMS:
                 raise RuntimeError("queue failure")
             return save(job, *args, **kwargs)
 
@@ -151,11 +150,11 @@ class PixelPostOutboxTests(TestCase):
         self.client.post(self.publication, {"action": "publish"})
         output = StringIO()
         call_command("run_pixel_post_worker", once=True, stdout=output)
-        self.assertIn("Processed 2 dry-run queue entries", output.getvalue())
+        self.assertIn("Processed 2 outbox entries", output.getvalue())
         self.assertEqual(PixelPostDryRun.objects.filter(status="complete", attempts=1).count(), 2)
         output = StringIO()
         call_command("run_pixel_post_worker", once=True, stdout=output)
-        self.assertIn("Processed 0 dry-run queue entries", output.getvalue())
+        self.assertIn("Processed 0 outbox entries", output.getvalue())
         self.assertEqual(mail.outbox, [])
 
     def test_worker_backs_off_and_retries_transient_failures(self):
@@ -166,14 +165,14 @@ class PixelPostOutboxTests(TestCase):
         with patch("gallery.outbox.timezone.now", return_value=now), patch(
             "gallery.outbox._render_job", side_effect=OSError("temporary read failure"),
         ):
-            self.assertTrue(process_next_dry_run(url))
-            self.assertFalse(process_next_dry_run(url))
+            self.assertTrue(process_next_job(url))
+            self.assertFalse(process_next_job(url))
         job = PixelPostDryRun.objects.get()
         self.assertEqual(job.status, "queued")
         self.assertEqual(job.attempts, 1)
         self.assertEqual(job.next_attempt_at, now + timedelta(seconds=RETRY_DELAYS[0]))
         with patch("gallery.outbox.timezone.now", return_value=job.next_attempt_at):
-            self.assertTrue(process_next_dry_run(url))
+            self.assertTrue(process_next_job(url))
         job.refresh_from_db()
         self.assertEqual(job.status, "complete")
         self.assertEqual(job.attempts, 2)
@@ -186,8 +185,8 @@ class PixelPostOutboxTests(TestCase):
             for _ in range(MAX_ATTEMPTS):
                 due_at = PixelPostDryRun.objects.get().next_attempt_at
                 with patch("gallery.outbox.timezone.now", return_value=due_at):
-                    self.assertTrue(process_next_dry_run(url))
-            self.assertFalse(process_next_dry_run(url))
+                    self.assertTrue(process_next_job(url))
+            self.assertFalse(process_next_job(url))
         job = PixelPostDryRun.objects.get()
         self.assertEqual(job.status, "failed")
         self.assertEqual(job.attempts, MAX_ATTEMPTS)
@@ -204,9 +203,9 @@ class PixelPostOutboxTests(TestCase):
         stale = _claim_job(queued, queued.get().pk)
         self.assertIsNotNone(stale.claim_token)
         url = "http://127.0.0.1:8000"
-        self.assertFalse(process_next_dry_run(url))
+        self.assertFalse(process_next_job(url))
         with patch("gallery.outbox.timezone.now", return_value=stale.lease_expires_at):
-            self.assertTrue(process_next_dry_run(url))
+            self.assertTrue(process_next_job(url))
         _finish_job(stale, PixelPostDryRun.Status.FAILED, None, 0)
         job = PixelPostDryRun.objects.get()
         self.assertEqual(job.status, "complete")
@@ -223,7 +222,85 @@ class PixelPostOutboxTests(TestCase):
             return PixelPostDryRun.Status.COMPLETE, 123
 
         with patch("gallery.outbox._render_job", side_effect=opt_out_while_rendering):
-            self.assertTrue(process_next_dry_run("http://127.0.0.1:8000"))
+            self.assertTrue(process_next_job("http://127.0.0.1:8000"))
         job = PixelPostDryRun.objects.get()
         self.assertEqual(job.status, "cancelled")
         self.assertIsNone(job.payload_bytes)
+
+    def test_live_viewer_text_requires_consent_and_owner_verification(self):
+        number = "+12025550123"
+        viewer = self.subscribe("verified", phone=number)
+        self.subscribe("unverified", phone="+12025550124")
+        legacy = self.users.create_user("legacy")
+        DeliveryPreferences.objects.create(user=legacy, phone="+12025550125")
+        admin_list = reverse("admin:gallery_deliverypreferences_changelist")
+        response = self.client.post(admin_list, {
+            "action": "verify_phone", "_selected_action": viewer.deliverypreferences.pk,
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNotNone(DeliveryPreferences.objects.get(user=viewer).phone_verified_at)
+
+        origin = "https://pixelcam.example.test"
+        with self.settings(PIXELCAM_TEXTBELT_KEY="mock-configured-key"), patch(
+            "gallery.outbox.send_text", return_value="1234",
+        ) as send:
+            self.client.post(self.publication, {"action": "publish"})
+            self.assertFalse(PixelPostDryRun.objects.filter(viewer=legacy).exists())
+            self.assertEqual(PixelPostDryRun.objects.filter(live_sms=True).get().viewer, viewer)
+            self.client.post(self.run)
+            send.assert_not_called()
+            self.assertTrue(process_next_job(origin, include_live_sms=True))
+            self.assertFalse(process_next_job(origin, include_live_sms=True))
+        message = send.call_args.args[2]
+        self.assertEqual(send.call_args.args[:2], ("mock-configured-key", number))
+        self.assertIn(origin + reverse("album", args=[self.album.pk]), message)
+        self.assertIn("Reply STOP", message)
+        self.assertLessEqual(len(message), 160)
+        accepted = PixelPostDryRun.objects.get(viewer=viewer)
+        self.assertEqual((accepted.status, accepted.provider_id), ("accepted", "1234"))
+
+        update_delivery_preferences(viewer, {"email": "", "phone": "+12025550126"})
+        changed = DeliveryPreferences.objects.get(user=viewer)
+        self.assertIsNone(changed.phone_verified_at)
+        self.assertIsNotNone(changed.phone_consented_at)
+
+    def test_ambiguous_owner_alert_is_never_replayed(self):
+        number = "+12025550123"
+        origin = "https://pixelcam.example.test"
+        with self.settings(PIXELCAM_TEXTBELT_KEY="mock-configured-key", PIXELCAM_OWNER_REVIEW_PHONE=number), patch(
+            "gallery.outbox.send_text", side_effect=SMSOutcomeUnknown,
+        ) as send:
+            queue_owner_review(self.album)
+            queue_owner_review(self.album)
+            self.assertTrue(process_next_job(origin, include_live_sms=True))
+            self.assertFalse(process_next_job(origin, include_live_sms=True))
+        job = PixelPostDryRun.objects.get()
+        self.assertEqual(job.status, "uncertain")
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[:2], ("mock-configured-key", number))
+        self.assertIn(origin + reverse("album", args=[self.album.pk]), send.call_args.args[2])
+
+    def test_expired_live_claim_is_uncertain_without_another_provider_request(self):
+        with self.settings(PIXELCAM_TEXTBELT_KEY="mock-configured-key", PIXELCAM_OWNER_REVIEW_PHONE="+12025550123"):
+            queue_owner_review(self.album)
+            queued = PixelPostDryRun.objects.filter(status="queued")
+            interrupted = _claim_job(queued, queued.get().pk)
+            with patch("gallery.outbox.timezone.now", return_value=interrupted.lease_expires_at), patch(
+                "gallery.outbox.send_text",
+            ) as send:
+                self.assertTrue(process_next_job("https://pixelcam.example.test", include_live_sms=True))
+                send.assert_not_called()
+        self.assertEqual(PixelPostDryRun.objects.get().status, "uncertain")
+
+    def test_textbelt_request_uses_https_and_does_not_put_destinations_in_the_url(self):
+        with patch("gallery.textbelt.build_opener") as opener:
+            open_request = opener.return_value.open
+            open_request.return_value.__enter__.return_value.read.return_value = b'{"success":true,"textId":1234}'
+            self.assertEqual(send_text("private-key", "+12025550123", "PixelCam test"), "1234")
+        request, = open_request.call_args.args
+        self.assertEqual(request.full_url, "https://textbelt.com/text")
+        self.assertEqual(request.get_method(), "POST")
+        self.assertEqual(parse_qs(request.data.decode()), {
+            "key": ["private-key"], "phone": ["+12025550123"],
+            "message": ["PixelCam test"], "sender": ["PixelCam"],
+        })

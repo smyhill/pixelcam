@@ -1,12 +1,13 @@
 <fieldset class="delivery-options">
   <legend>Pixel Post delivery</legend>
-  <p>Choose email, MMS, both, or neither. Pixel Post is in preview. Destinations will need verification before delivery can begin.</p>
+  <p>Choose email, text, both, or neither. Email delivery is in preview.</p>
   {{ delivery_form.non_field_errors }}
   <label class="delivery-choice">{{ delivery_form.email_enabled }} Email</label>
   {{ delivery_form.email.errors }}
   {{ delivery_form.email.label_tag }}
   {{ delivery_form.email }}
-  <label class="delivery-choice">{{ delivery_form.mms_enabled }} MMS text messages</label>
+  <label class="delivery-choice">{{ delivery_form.sms_enabled }} Text me when PixelCam publishes a walk album</label>
+  <p>Texts include a sign-in link. Frequency varies. Message and data rates may apply. Reply STOP or turn off texts here to unsubscribe. PixelCam verifies your number before sending.</p>
   {{ delivery_form.phone.errors }}
   {{ delivery_form.phone.label_tag }}
   {{ delivery_form.phone }}

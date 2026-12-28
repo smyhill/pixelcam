@@ -84,13 +84,22 @@ class DeliveryPreferences(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=16, blank=True)
+    phone_consented_at = models.DateTimeField(null=True, editable=False)
+    phone_verified_at = models.DateTimeField(null=True, editable=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["phone"], condition=models.Q(phone_verified_at__isnull=False),
+            name="unique_verified_pixel_post_phone",
+        )]
 
 
 class PixelPostDryRun(models.Model):
     class Channel(models.TextChoices):
         EMAIL = "email", "Email"
-        MMS = "mms", "MMS"
+        MMS = "mms", "MMS (previous preview)"
         REVIEW_SMS = "sms", "Owner review SMS"
+        VIEWER_SMS = "text", "Viewer SMS"
 
     class Status(models.TextChoices):
         QUEUED = "queued", "Queued"
@@ -99,6 +108,10 @@ class PixelPostDryRun(models.Model):
         CANCELLED = "cancelled", "Cancelled"
         NEEDS_COVER = "needs_cover", "Needs a readable cover"
         FAILED = "failed", "Dry run failed"
+        ACCEPTED = "accepted", "Accepted by Textbelt"
+        REJECTED = "rejected", "Textbelt declined the text"
+        UNCERTAIN = "uncertain", "Text delivery uncertain"
+        LIMIT = "limit", "Daily text limit reached"
 
     album = models.ForeignKey(Album, on_delete=models.CASCADE, related_name="pixel_post_dry_runs")
     viewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
@@ -111,6 +124,9 @@ class PixelPostDryRun(models.Model):
     claim_token = models.UUIDField(null=True)
     lease_expires_at = models.DateTimeField(null=True)
     payload_bytes = models.PositiveIntegerField(null=True)
+    live_sms = models.BooleanField(default=False)
+    sms_started_at = models.DateTimeField(null=True, db_index=True)
+    provider_id = models.CharField(max_length=32, blank=True)
 
     class Meta:
         constraints = [models.UniqueConstraint(

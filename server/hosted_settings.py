@@ -1,6 +1,7 @@
 """Settings for the private gallery behind Render's HTTPS proxy."""
 
 from datetime import timedelta
+import re
 from urllib.parse import urlsplit
 
 from settings import *
@@ -41,8 +42,18 @@ SECURE_SSL_REDIRECT = True
 SECURE_REDIRECT_EXEMPT = [r"^healthz$"]
 SECURE_HSTS_SECONDS = 86400
 SESSION_COOKIE_SECURE = True
+# An existing session should work when opening a Pixel Post link from a message.
+SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SECURE = True
 EMAIL_BACKEND = "django.core.mail.backends.dummy.EmailBackend"
+
+if os.environ.get("PIXELCAM_TEXTBELT_ENABLED") == "1":
+    PIXELCAM_TEXTBELT_KEY = os.environ.get("PIXELCAM_TEXTBELT_KEY", "").strip()
+    if not PIXELCAM_TEXTBELT_KEY or PIXELCAM_TEXTBELT_KEY == "textbelt" or PIXELCAM_TEXTBELT_KEY.endswith("_test"):
+        raise ImproperlyConfigured("Live Pixel Post SMS needs an activated Textbelt key.")
+    PIXELCAM_OWNER_REVIEW_PHONE = os.environ.get("PIXELCAM_OWNER_REVIEW_PHONE", "").strip()
+    if not re.fullmatch(r"\+[1-9][0-9]{7,14}", PIXELCAM_OWNER_REVIEW_PHONE):
+        raise ImproperlyConfigured("Set the verified owner review phone in international format.")
 
 INSTALLED_APPS = [*INSTALLED_APPS, "axes"]
 MIDDLEWARE = [*MIDDLEWARE, "axes.middleware.AxesMiddleware"]

@@ -15,7 +15,7 @@ from django.urls import reverse
 from PIL import Image
 
 from gallery.models import Album, Photo, PixelPostDryRun, SessionTelemetry
-from gallery.outbox import process_next_dry_run
+from gallery.outbox import process_next_job
 from gallery.telemetry import COLUMNS
 
 from .models import Device
@@ -139,7 +139,7 @@ class DeviceApiTests(TestCase):
             job = PixelPostDryRun.objects.get()
             self.assertEqual(job.channel, PixelPostDryRun.Channel.REVIEW_SMS)
             self.assertEqual(job.viewer, owner)
-            self.assertTrue(process_next_dry_run(origin))
+            self.assertTrue(process_next_job(origin))
             job.refresh_from_db()
             self.assertEqual(job.status, PixelPostDryRun.Status.COMPLETE)
             self.assertGreater(job.payload_bytes, len(review_url))

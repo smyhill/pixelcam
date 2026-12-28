@@ -8,6 +8,8 @@
 
 This is the authoritative consolidated alpha brief. It combines the December 3 alpha spec, Phil's December 26 hardware handoff, the December 26 Myhill domain coordination response, and the latest conversation. Newer hardware and milestone decisions supersede old XIAO-specific assumptions. No separate files are required to begin. Preserve any existing useful work if you discover it. Do not restart discovery or build an enterprise platform.
 
+**Updated Pixel Post decision:** Simon selected Textbelt SMS with sign-in-protected album links for owner review alerts and viewer notifications. This supersedes the MMS attachment requirement below. Email still includes the cover image. See [current hosting setup](HOSTING.md#enable-pixel-post-texts).
+
 ## 0. Start here — instructions to the local Codex agent
 
 Simon switched from a remote ChatGPT/Codex session because the shell was Linux and could not access his Mac's USB hardware. Remote shell test successfully created/deleted an isolated Git repo and committed a test file without approval prompts. GitHub CLI was installed remotely but unauthenticated; the browser was signed out. No GitHub repository was created. Do not assume any remote shell changes exist on the Mac.

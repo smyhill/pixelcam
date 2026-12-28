@@ -283,9 +283,10 @@ class GalleryImportTests(TestCase):
         self.assertContains(page, "after you publish the draft")
         self.assertContains(page, "Evening &amp; &lt;park&gt;")
         self.assertContains(page, '<p class="mail-subject">Pixel went for a walk!</p>', html=True)
-        self.assertContains(page, "Pixel went for a walk! Take a peek.")
+        self.assertContains(page, "PixelCam: Pixel went for a walk!")
+        self.assertContains(page, "Reply STOP to opt out.")
         self.assertContains(page, "Come see what Pixel saw along the way.")
-        self.assertContains(page, f'src="{image_url}"', count=2)
+        self.assertContains(page, f'src="{image_url}"', count=1)
         self.assertContains(page, f'href="http://testserver{album_url}"', count=2)
         self.assertContains(page, "Download email preview")
 
@@ -334,7 +335,7 @@ class GalleryImportTests(TestCase):
                                "Preview Pixel Post")
 
         self.client.force_login(users.create_user("owner", is_staff=True))
-        self.assertContains(self.client.get(preview), "MMS needs a readable cover photo")
+        self.assertContains(self.client.get(preview), "PixelCam: Pixel went for a walk!")
         self.assertEqual(self.client.get(cover).status_code, 404)
         response = self.client.get(email)
         message = BytesParser(policy=policy.default).parsebytes(response.content)

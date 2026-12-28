@@ -71,7 +71,7 @@ def join_gallery(request):
                 elif all((account.is_valid(), delivery.is_valid())):
                     if available.update(used_at=timezone.now()):
                         user = account.save()
-                        DeliveryPreferences.objects.create(user=user, **delivery.destinations())
+                        update_delivery_preferences(user, delivery.destinations())
                     else:
                         invite_error = True
             if user is not None:
@@ -97,7 +97,8 @@ def delivery_preferences(request):
         email = preferences.email if preferences else ""
         phone = preferences.phone if preferences else ""
         form = DeliveryPreferencesForm(initial={
-            "email": email, "email_enabled": bool(email), "phone": phone, "mms_enabled": bool(phone),
+            "email": email, "email_enabled": bool(email), "phone": phone,
+            "sms_enabled": bool(phone and preferences.phone_consented_at),
         })
     return render(request, "gallery/delivery_preferences.html", {
         "delivery_form": form, "saved": request.method != "POST" and request.GET.get("saved") == "1",

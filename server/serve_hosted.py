@@ -55,7 +55,7 @@ def main():
     web = [sys.executable, "-m", "gunicorn", "--chdir", "server", "--bind", f"{bind_host}:{port}",
            "--workers", "1", "--threads", "4", "--graceful-timeout", "15", "--no-control-socket",
            "wsgi:application"]
-    commands = {"gallery": web, "dry-run worker": [*manage, "run_pixel_post_worker"]}
+    commands = {"gallery": web, "Pixel Post worker": [*manage, "run_pixel_post_worker"]}
     children = {}
     try:
         for name, command in commands.items():

@@ -9,7 +9,11 @@ from .storage import MAX_JPEG_BYTES, MAX_PIXELS
 
 
 def owner_review_text(album_url):
-    return f"A new PixelCam album is ready for review.\n{album_url}\nReply STOP to opt out."
+    return f"PixelCam: A new album is ready to review.\n{album_url}\nReply STOP to opt out."
+
+
+def viewer_text(album_url):
+    return f"PixelCam: Pixel went for a walk!\n{album_url}\nReply STOP to opt out."
 
 
 def message_context(album, album_url):
@@ -24,7 +28,6 @@ def message_context(album, album_url):
         "email_intro": email_intro,
         "email_link_text": email_link_text,
         "email_text": f"{email_intro}\n\n{email_link_text}\n{album_url}",
-        "mms_caption": f"{subject} Take a peek.",
     }
 
 

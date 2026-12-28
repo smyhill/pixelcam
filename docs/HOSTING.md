@@ -45,3 +45,12 @@ Give the board a separate hosted device credential. Store it on the Mac as `data
 ```
 
 Omit `--reuse-wifi` to enter Wi-Fi credentials privately in Terminal. After flashing the verified board, replay the simulated walk with `--auto-sync` to check upload into an owner-visible draft. The original photos and telemetry remain on microSD.
+
+### Enable Pixel Post texts
+
+1. Create a Textbelt key, add credits, and request URL approval for `pixelcam.myhill.net`. Describe the use case as a private family gallery that sends draft review links to the owner and published album links to opted-in viewers. [Textbelt credits](https://textbelt.com/purchase/) · [URL approval](https://textbelt.com/whitelist/)
+2. After approval, enter `PIXELCAM_TEXTBELT_KEY` and `PIXELCAM_OWNER_REVIEW_PHONE` in Render's Environment settings. The owner phone is an opted-in, verified number in international format. Enable `PIXELCAM_TEXTBELT_ENABLED=1` for an approved live test. Store the key and phone only in Render.
+3. Confirm each opted-in viewer's number with them. In Django admin, open **Delivery preferences**, select their row, and choose **Verify one selected phone after confirming it with the viewer**. Editing the phone or disabling texts clears verification. Viewers who selected the previous MMS option can opt into SMS under **Delivery preferences**.
+4. Upload a new synthetic album and confirm the owner receives the draft link. Publish it with a verified test viewer and confirm they receive the album link. Check **Preview Pixel Post** for the provider status. Textbelt handles replies of STOP and START. [Textbelt opt-out](https://docs.textbelt.com/compliance)
+
+The worker sends up to 20 texts per UTC day and spaces attempts at least one second apart. Texts that might have been accepted before an interrupted request are marked uncertain. Old previews stay in the outbox as previews. Email delivery remains in preview until a sender is configured and tested.

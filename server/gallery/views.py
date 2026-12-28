@@ -13,7 +13,7 @@ from .forms import AlbumTitleForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
 from .permissions import is_owner
-from .pixel_post import email_preview, message_context, owner_review_text, preview_jpeg
+from .pixel_post import email_preview, message_context, owner_review_text, preview_jpeg, viewer_text
 from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
 
 
@@ -121,7 +121,8 @@ def pixel_post(request, album_id, variant="page"):
             raise Http404("No cover photo available for preview")
         return HttpResponse(jpeg, content_type="image/jpeg")
 
-    album_url = request.build_absolute_uri(reverse("album", args=[album.pk]))
+    album_path = reverse("album", args=[album.pk])
+    album_url = settings.INVITE_BASE_URL + album_path if settings.INVITE_BASE_URL else request.build_absolute_uri(album_path)
     context = message_context(album, album_url)
     if variant == "email":
         return HttpResponse(
@@ -129,10 +130,14 @@ def pixel_post(request, album_id, variant="page"):
             headers={"Content-Disposition": 'attachment; filename="pixel-post-preview.eml"'},
         )
     context["cover_url"] = reverse("pixel_post_cover", args=[album.pk]) if jpeg else None
+    context["viewer_sms"] = viewer_text(album_url)
+    context["live_sms_enabled"] = bool(settings.PIXELCAM_TEXTBELT_KEY)
     if is_owner(request.user):
         jobs = list(album.pixel_post_dry_runs.select_related("viewer").order_by("viewer__username", "channel"))
         context["outbox_jobs"] = jobs
-        context["outbox_pending"] = any(job.status in (PixelPostDryRun.Status.QUEUED, *MANUAL_RETRY) for job in jobs)
+        context["outbox_pending"] = any(
+            not job.live_sms and job.status in (PixelPostDryRun.Status.QUEUED, *MANUAL_RETRY) for job in jobs
+        )
         if any(job.channel == PixelPostDryRun.Channel.REVIEW_SMS for job in jobs):
             review_url = settings.PUBLIC_BASE_URL.rstrip("/") + reverse("album", args=[album.pk])
             context["owner_review_sms"] = owner_review_text(review_url)

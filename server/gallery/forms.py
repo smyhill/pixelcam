@@ -17,7 +17,7 @@ class DeliveryPreferencesForm(forms.Form):
     email_enabled = forms.BooleanField(label="Email", required=False)
     email = forms.EmailField(label="Email address", required=False, max_length=254,
                              widget=forms.EmailInput(attrs={"autocomplete": "email"}))
-    mms_enabled = forms.BooleanField(label="MMS text messages", required=False)
+    sms_enabled = forms.BooleanField(label="Text messages", required=False)
     phone = forms.CharField(label="Mobile phone", required=False, max_length=32,
                             widget=forms.TextInput(attrs={"type": "tel", "autocomplete": "tel"}))
 
@@ -28,7 +28,7 @@ class DeliveryPreferencesForm(forms.Form):
         elif "email" in cleaned and not cleaned["email"]:
             self.add_error("email", "Enter an email address for Pixel Post.")
 
-        if not cleaned.get("mms_enabled"):
+        if not cleaned.get("sms_enabled"):
             cleaned["phone"] = ""
         elif "phone" in cleaned:
             phone = re.sub(r"[\s().-]", "", cleaned["phone"])

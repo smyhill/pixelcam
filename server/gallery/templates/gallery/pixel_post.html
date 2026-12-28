@@ -3,7 +3,9 @@
 {% block content %}
   <a class="back" href="{% url 'album' album.pk %}">← {{ album_title }}</a>
   <h1>Pixel Post</h1>
-  <p class="album-meta">Preview only. No messages are sent.
+  <p class="album-meta">
+    {% if live_sms_enabled %}Text delivery is active for verified numbers. Email is in preview.
+    {% else %}Preview only. No messages are sent.{% endif %}
     {% if album.published %}
       Viewers must sign in to open the album link.
     {% else %}
@@ -21,26 +23,20 @@
       </details>
       <a href="{% url 'pixel_post_email' album.pk %}">Download email preview</a>
     </section>
-    <section class="post-card" aria-labelledby="mms-preview">
-      <h2 id="mms-preview">MMS</h2>
-      <div class="mms-preview">
-        {% if cover_url %}
-          <img src="{{ cover_url }}" alt="JPEG attachment for {{ album_title }}">
-        {% else %}
-          <p class="mms-missing">MMS needs a readable cover photo.</p>
-        {% endif %}
-        <p>{{ mms_caption }}<br><a href="{{ album_url }}">{{ album_url }}</a></p>
+    <section class="post-card" aria-labelledby="sms-preview">
+      <h2 id="sms-preview">Text message</h2>
+      <div class="sms-preview">
+        <p>{{ viewer_sms|linebreaksbr|urlize }}</p>
       </div>
     </section>
   </div>
   {% if is_pixelcam_owner %}
     <section class="post-card post-outbox" aria-labelledby="outbox-title">
-      <h2 id="outbox-title">Dry-run outbox</h2>
-      <p>Queued dry runs are processed automatically while the worker is running.</p>
+      <h2 id="outbox-title">{% if live_sms_enabled %}Outbox{% else %}Dry-run outbox{% endif %}</h2>
       {% if owner_review_sms %}
         <details>
           <summary>Owner review text</summary>
-          <p>{{ owner_review_sms|linebreaksbr }}</p>
+          <p>{{ owner_review_sms|linebreaksbr|urlize }}</p>
         </details>
       {% endif %}
       {% if outbox_jobs %}
@@ -50,13 +46,15 @@
           {% for job in outbox_jobs %}
             <tr>
               <td>{{ job.viewer.username }}</td><td>{{ job.get_channel_display }}</td>
-              <td>{% if job.status == "queued" and job.attempts %}Waiting to retry{% else %}{{ job.get_status_display }}{% endif %}</td>
+              <td>{% if job.status == "queued" and job.attempts %}Waiting to retry{% else %}{{ job.get_status_display }}{% endif %}
+                {% if job.provider_id %}<br><a href="https://textbelt.com/status/{{ job.provider_id }}" rel="noreferrer">Check text status</a>{% endif %}
+              </td>
             </tr>
           {% endfor %}
           </tbody>
         </table>
       {% else %}
-        <p>No dry runs queued for this album.</p>
+        <p>No messages queued for this album.</p>
       {% endif %}
       {% if outbox_pending %}
         <form method="post" action="{% url 'run_pixel_post' album.pk %}">

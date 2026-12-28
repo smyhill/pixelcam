@@ -53,15 +53,15 @@ Run the gallery tests with `./tools/gallery test gallery`.
 
 ### Pixel Post and viewer invites
 
-Open **Preview Pixel Post** from an album page as staff to see the email and MMS versions with the album cover and private album link. The email preview can be downloaded as an `.eml` with an inline JPEG. Pixel Post runs in preview mode without sending messages.
+Open **Preview Pixel Post** as staff to see the email and text message. The downloadable `.eml` includes an inline cover JPEG when available. Text messages include a link that requires sign-in. Email is in preview mode.
 
-Publishing an album with photos queues one local dry run per active viewer and selected channel. The worker builds email and MMS payloads in memory, retries temporary failures, and recovers unfinished jobs when their claims expire. The owner can see results under **Preview Pixel Post** and use **Process outbox** for manual processing or retry. Returning an album to draft or changing delivery preferences cancels pending work. Republishing can requeue eligible work while preserving completed dry runs.
+Publishing an album with photos queues one job per active viewer and selected channel. The owner can see results under **Preview Pixel Post** and use **Process outbox** to run previews. Returning an album to draft or changing delivery preferences cancels pending work. On a hosted site with Textbelt enabled, the worker sends texts only to opted-in, verified numbers.
 
-When device sync or a microSD import first makes an album with photos ready, Pixel Post queues one owner review text preview. Its link opens the private draft after owner sign-in. Publishing cancels a pending review text. Live text delivery requires a messaging provider.
+When device sync or a microSD import first makes an album with photos ready, Pixel Post queues one owner review text. Its link opens the private draft after owner sign-in. Publishing cancels a pending review text. See [hosted SMS setup](docs/HOSTING.md#enable-pixel-post-texts) to activate delivery.
 
-Start the dry-run worker with `./tools/gallery run_pixel_post_worker`. Use `--once` to process jobs that are currently due and exit. The worker uses `PUBLIC_BASE_URL` for album links and defaults to `http://127.0.0.1:8000`.
+Start the worker with `./tools/gallery run_pixel_post_worker`. Use `--once` to process jobs that are currently due and exit. The worker uses `PUBLIC_BASE_URL` for album links and defaults to `http://127.0.0.1:8000`.
 
-Use **Invite a viewer** to create a one-use link that expires after seven days. The invitee can create an account and choose email, MMS, both, or neither. They can change their choices under **Delivery preferences**. Destinations are saved locally for future verification. An invite generated on the local gallery works on this Mac. Use the hosted gallery to invite viewers from other devices.
+Use **Invite a viewer** to create a one-use link that expires after seven days. Invitees can choose email, text, both, or neither during signup and update their choices under **Delivery preferences**. Use the hosted gallery to invite viewers from other devices.
 
 ## Hosted gallery
 

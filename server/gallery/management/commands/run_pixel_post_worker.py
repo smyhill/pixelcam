@@ -5,11 +5,11 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import OperationalError
 
-from gallery.outbox import process_next_dry_run
+from gallery.outbox import process_next_job
 
 
 class Command(BaseCommand):
-    help = "Process the Pixel Post dry-run queue locally."
+    help = "Process the Pixel Post outbox."
 
     def add_arguments(self, parser):
         parser.add_argument("--once", action="store_true", help="Drain available jobs and exit.")
@@ -20,9 +20,9 @@ class Command(BaseCommand):
             raise CommandError("The poll interval must be at least one second.")
         if once:
             count = 0
-            while process_next_dry_run(settings.PUBLIC_BASE_URL):
+            while process_next_job(settings.PUBLIC_BASE_URL, include_live_sms=True):
                 count += 1
-            self.stdout.write(f"Processed {count} dry-run queue entries.")
+            self.stdout.write(f"Processed {count} outbox entries.")
             return
 
         stop = Event()
@@ -32,12 +32,12 @@ class Command(BaseCommand):
 
         signals = (signal.SIGINT, signal.SIGTERM)
         previous = {sig: signal.signal(sig, request_stop) for sig in signals}
-        self.stdout.write("Pixel Post dry-run worker started.")
+        self.stdout.write("Pixel Post worker started.")
         self.stdout.flush()
         try:
             while not stop.is_set():
                 try:
-                    if process_next_dry_run(settings.PUBLIC_BASE_URL):
+                    if process_next_job(settings.PUBLIC_BASE_URL, include_live_sms=True):
                         continue
                 except OperationalError:
                     self.stderr.write("Pixel Post could not access SQLite. The worker will retry.")
@@ -45,4 +45,4 @@ class Command(BaseCommand):
         finally:
             for sig, handler in previous.items():
                 signal.signal(sig, handler)
-            self.stdout.write("Pixel Post dry-run worker stopped.")
+            self.stdout.write("Pixel Post worker stopped.")
