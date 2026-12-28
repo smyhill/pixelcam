@@ -106,9 +106,15 @@
 - Decoded all three 640×480 JPEGs directly from the microSD on the Mac. Their sizes matched the pre-reset log, and their sidecars identified the same burst in order. The card CSV matched all 38 rows read over USB after reboot, byte for byte.
 - Confirmed the interrupted session had no upload receipt and created no transfer or draft in the local gallery. The photos and telemetry stayed off GitHub.
 
+## Interrupted JPEG write
+
+- Ran a separate bench firmware on the Freenove with Wi-Fi sync disabled and an isolated directory on the backed-up microSD. A simulated heart-rate rise triggered a burst. After 2.70 seconds of recording, the Mac reset the board with the third JPEG's staging file still open. The first 4,096 of 29,271 bytes had been flushed before the reset.
+- On reboot, the board marked the session `interrupted`. Read back and decoded both finished 640×480 JPEGs on the Mac, verified their burst metadata, and checked all 37 simulated heart-rate rows. The third JPEG remained in its `.tmp` file at exactly 4,096 bytes. The test data stayed on the card and off GitHub.
+- Restored the regular firmware, confirmed the camera and microSD were ready, and safely unmounted the card.
+
 ### Next bench action
 
-Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
+Use a disposable card for the full-card check. Run a short live Polar H10 walk when the strap arrives. Reconfirm the serial path if the board has been reconnected.
 
 ```sh
 cd ~/Projects/pixelcam
