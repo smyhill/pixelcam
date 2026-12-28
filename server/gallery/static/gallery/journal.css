@@ -25,10 +25,15 @@ a:focus-visible, button:focus-visible, input:focus-visible {
 main { padding-block: clamp(1.5rem, 5vw, 3.5rem) 3rem; }
 h1 { margin: 0 0 .65rem; font: 500 clamp(2.25rem, 6vw, 4.25rem)/1.04 Georgia, serif; }
 h2 { margin: 0; font: 500 1.65rem Georgia, serif; }
+h1, h2 { overflow-wrap: anywhere; }
 p { line-height: 1.55; }
 .back { display: inline-block; margin-bottom: 1rem; }
 .album-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .65rem; }
 .album-meta { margin: 0 0 1.5rem; color: var(--muted); }
+.rename-album { max-width: 27rem; margin-bottom: 1.5rem; }
+.rename-album summary { color: var(--accent); cursor: pointer; }
+.rename-album form { margin-top: .75rem; }
+.rename-album button { margin-top: .65rem; }
 .draft {
   display: inline-block;
   padding: .2rem .65rem;

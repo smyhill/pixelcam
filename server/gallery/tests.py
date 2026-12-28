@@ -47,18 +47,39 @@ class GalleryImportTests(TestCase):
     def write_manifest(self):
         (self.source / "manifest.json").write_text(json.dumps(self.manifest))
 
-    def import_fixture(self):
+    def import_fixture(self, **options):
         output = StringIO()
-        call_command("import_session", str(self.source), stdout=output)
+        call_command("import_session", str(self.source), stdout=output, **options)
         return output.getvalue()
 
     def test_import_and_retry_preserve_one_draft_and_original_bytes(self):
-        self.assertIn("Imported", self.import_fixture())
+        self.assertIn("Imported", self.import_fixture(title="Bench test"))
         self.assertIn("Already imported", self.import_fixture())
         self.assertEqual(Album.objects.count(), 1)
         photo = Photo.objects.get()
         self.assertFalse(photo.album.published)
+        self.assertEqual(photo.album.title, "Bench test")
         self.assertEqual(photo.file_path.read_bytes(), self.image.read_bytes())
+
+    def test_owner_can_rename_an_album_and_retry_keeps_the_title(self):
+        self.import_fixture(title="Bench test")
+        album = reverse("album", args=[self.session_id])
+        users = get_user_model().objects
+        self.client.force_login(users.create_user("owner", is_staff=True))
+        self.assertContains(self.client.get(album), "Rename album")
+        self.assertContains(self.client.post(album, {"title": "  "}), "This field is required.")
+        self.assertEqual(Album.objects.get().title, "Bench test")
+        self.assertRedirects(self.client.post(album, {"title": "  Saturday evening walk  "}), album)
+        self.assertContains(self.client.get(album), "<h1>Saturday evening walk</h1>", html=True)
+        self.assertContains(self.client.get(reverse("albums")), "<h2>Saturday evening walk</h2>", html=True)
+        self.assertIn("Already imported", self.import_fixture(title="Bench test"))
+        self.assertEqual(Album.objects.get().title, "Saturday evening walk")
+
+        Album.objects.filter(pk=self.session_id).update(published=True)
+        self.client.force_login(users.create_user("family"))
+        self.assertNotContains(self.client.get(album), "Rename album")
+        self.assertEqual(self.client.post(album, {"title": "Changed"}).status_code, 403)
+        self.assertEqual(Album.objects.get().title, "Saturday evening walk")
 
     def test_interrupted_and_corrupt_sessions_are_rejected(self):
         self.manifest["status"] = "interrupted"

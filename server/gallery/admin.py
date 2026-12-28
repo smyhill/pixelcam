@@ -5,7 +5,7 @@ from .models import Album
 
 @admin.register(Album)
 class AlbumAdmin(admin.ModelAdmin):
-    list_display = ("id", "imported_at", "published")
+    list_display = ("title", "id", "imported_at", "published")
     readonly_fields = ("id", "imported_at", "duration_ms")
 
     def has_add_permission(self, request):

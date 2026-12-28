@@ -10,7 +10,7 @@
           <img src="{% url 'photo' first.pk %}" alt="" width="{{ first.width }}" height="{{ first.height }}">
         {% endif %}
         <div class="card-body">
-          <h2>Camera session</h2>
+          <h2>{{ album.title }}</h2>
           <p>{{ album.photos.count }} photo{{ album.photos.count|pluralize }} · Imported {{ album.imported_at|date:"M j, Y" }}</p>
           {% if not album.published %}<span class="draft">Draft</span>{% endif %}
         </div>

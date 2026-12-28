@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from uuid import UUID
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
 from PIL import Image
@@ -117,7 +118,7 @@ def install_album(album, photos, staging):
         return existing is None
 
 
-def import_session(directory):
+def import_session(directory, *, title=None):
     manifest = read_json(directory / "manifest.json")
     if type(manifest.get("schema_version")) is not int or manifest["schema_version"] != 1:
         raise ValueError("Expected a schema-version 1 session")
@@ -141,6 +142,8 @@ def import_session(directory):
         id=file_id(manifest["session_id"]),
         duration_ms=integer(manifest["duration_ms"], "duration_ms"),
     )
+    if title is not None:
+        album.title = Album._meta.get_field("title").clean(title.strip(), album)
     settings.PRIVATE_PHOTOS.mkdir(mode=0o700, parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".import-", dir=settings.PRIVATE_PHOTOS) as temporary:
         staging = Path(temporary)
@@ -154,12 +157,13 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("directory", type=Path)
+        parser.add_argument("--title", help="Set the activity title on first import.")
 
     def handle(self, *args, **options):
         try:
-            album_id, count, created = import_session(options["directory"])
+            album_id, count, created = import_session(options["directory"], title=options["title"])
         except (OSError, ValueError, TypeError, KeyError, Image.DecompressionBombError,
-                IntegrityError) as error:
+                IntegrityError, ValidationError) as error:
             raise CommandError(f"Session import failed: {error}") from error
         action = "Imported" if created else "Already imported"
         self.stdout.write(self.style.SUCCESS(f"{action} {album_id} with {count} photos."))

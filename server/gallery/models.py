@@ -4,6 +4,7 @@ from django.db import models
 
 class Album(models.Model):
     id = models.UUIDField(primary_key=True, editable=False)
+    title = models.CharField(max_length=120, default="Untitled session")
     duration_ms = models.PositiveIntegerField()
     imported_at = models.DateTimeField(auto_now_add=True)
     published = models.BooleanField(default=False)
@@ -12,7 +13,7 @@ class Album(models.Model):
         ordering = ["-imported_at", "id"]
 
     def __str__(self):
-        return f"Camera session {self.id}"
+        return self.title
 
     @property
     def photo_directory(self):

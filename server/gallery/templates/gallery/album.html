@@ -1,12 +1,25 @@
 {% extends 'gallery/base.html' %}
-{% block title %}Camera session · PixelCam{% endblock %}
+{% block title %}{{ album.title }} · PixelCam{% endblock %}
 {% block content %}
   <a class="back" href="{% url 'albums' %}">← Albums</a>
   <div class="album-heading">
-    <h1>Camera session</h1>
+    <h1>{{ album.title }}</h1>
     {% if not album.published %}<span class="draft">Draft</span>{% endif %}
   </div>
   <p class="album-meta">{{ album.photos.count }} photo{{ album.photos.count|pluralize }} · {{ album.duration_seconds|floatformat:1 }} seconds · Capture date unavailable</p>
+  {% if title_form %}
+    <details class="rename-album"{% if title_form.errors %} open{% endif %}>
+      <summary>Rename album</summary>
+      <form method="post">
+        {% csrf_token %}
+        {{ title_form.non_field_errors }}
+        {{ title_form.title.errors }}
+        {{ title_form.title.label_tag }}
+        {{ title_form.title }}
+        <button class="primary" type="submit">Save title</button>
+      </form>
+    </details>
+  {% endif %}
   <div class="photo-grid">
   {% for photo in album.photos.all %}
     <figure class="photo-card">

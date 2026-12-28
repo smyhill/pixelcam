@@ -40,11 +40,11 @@ python3.12 -m venv .venv
 .venv/bin/python -m pip install -r server/requirements.txt
 ./tools/gallery migrate
 ./tools/gallery createsuperuser
-./tools/gallery import_session "/Volumes/NO NAME/pixelcam/sessions/<session-id>"
+./tools/gallery import_session "/Volumes/NO NAME/pixelcam/sessions/<session-id>" --title "Saturday evening walk"
 ./tools/gallery serve
 ```
 
-Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. Importing the same session again keeps one album. Non-staff users can see published albums after sign-in. Originals and downloads always require authorization. The admin can publish a draft from its album record.
+Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. Staff can optionally set a title on import or use **Rename album** on the album page. Reimporting keeps the existing album and its title. Non-staff users can see published albums after sign-in. Originals and downloads always require authorization. The admin can publish a draft from its album record.
 
 Run the gallery tests with `./tools/gallery test gallery`.
 
