@@ -9,7 +9,7 @@ from django.contrib.auth import SESSION_KEY, get_user_model
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.sessions.models import Session
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.http import Http404, HttpResponseBadRequest
@@ -21,7 +21,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .forms import DeliveryPreferencesForm
 from .models import DeliveryPreferences, PixelPostDryRun, ViewerInvite
-from .outbox import cancel_pending_jobs, update_delivery_preferences
+from .outbox import cancel_pending_jobs, update_delivery_preferences, verify_delivery_phone
 from .permissions import is_owner
 
 
@@ -103,7 +103,10 @@ def join_gallery(request):
 def manage_viewers(request):
     if not is_owner(request.user):
         raise PermissionDenied
-    viewers = active_viewers().only("username").order_by("username", "pk")
+    viewers = active_viewers().select_related("deliverypreferences").only(
+        "username", "deliverypreferences__phone", "deliverypreferences__phone_consented_at",
+        "deliverypreferences__phone_verified_at",
+    ).order_by("username", "pk")
     invites = unused_viewer_invites().select_related("invited_by").only(
         "invited_by__username", "expires_at",
     ).order_by("-expires_at", "pk")
@@ -111,6 +114,25 @@ def manage_viewers(request):
         "viewers": Paginator(viewers, 25).get_page(request.GET.get("viewers_page")),
         "invites": Paginator(invites, 25).get_page(request.GET.get("invites_page")),
     })
+
+
+@never_cache
+@login_required
+@require_POST
+@transaction.atomic
+def verify_viewer_phone(request, account_id):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    viewer = get_object_or_404(active_viewers().select_for_update(), pk=account_id)
+    try:
+        verify_delivery_phone(DeliveryPreferences.objects.filter(user=viewer), expected_phone=request.POST.get("phone", ""))
+    except DeliveryPreferences.DoesNotExist:
+        messages.error(request, "The viewer needs to opt in to texts first.")
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, "Phone verified for future Pixel Post texts.")
+    return redirect("manage_viewers")
 
 
 @never_cache

@@ -375,3 +375,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Simon authorized automatic sending after the owner and published-album tests passed. Confirmed that no live SMS jobs were queued or running and no viewer numbers were both verified and opted in before enabling Textbelt in Render. The current application revision restarted successfully with the existing 20-text daily limit.
 - Verified live SMS settings and an empty live queue after restart. The no-send Textbelt preflight still reported 1,698 credits. Earlier dry-run entries remain previews.
 - Replied in the original Textbelt support thread from Simon's Workspace account to ask about a dedicated sending number for the low-volume private gallery, including availability, fees, and setup.
+
+## Phone verification in Manage viewers
+
+- Manage viewers shows each active viewer's text opt-in and verification state. The owner can confirm a number and verify it from that page. Django admin uses the same verification logic, so existing verification remains valid.
+- Verification rejects numbers that changed since the owner loaded the page, numbers without viewer consent, and numbers already verified on another account. Verification does not send a message or create an outbox job.
+- Passed 68 gallery and device API tests and five hosted settings tests. At phone width, verified all three display states, the owner-only verification action, and preservation of existing verification. The automated test confirmed that the next publication queues an eligible viewer text.

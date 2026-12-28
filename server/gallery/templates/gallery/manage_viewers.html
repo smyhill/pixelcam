@@ -13,10 +13,32 @@
           {% for viewer in viewers %}
             <li class="post-card">
               <h3>{{ viewer.get_username }}</h3>
-              <form class="share-actions" method="post" action="{% url 'revoke_viewer' viewer.pk %}">
-                {% csrf_token %}
-                <button class="secondary" type="submit" aria-label="Revoke access for {{ viewer.get_username }}">Revoke access</button>
-              </form>
+              {% with preferences=viewer.deliverypreferences %}
+                {% if preferences.phone and preferences.phone_consented_at %}
+                  <p class="album-meta">
+                    Texts opted in · {% if preferences.phone_verified_at %}Verified{% else %}Awaiting verification{% endif %}
+                  </p>
+                  <p class="viewer-phone">{{ preferences.phone }}</p>
+                  {% if not preferences.phone_verified_at %}
+                    <p class="album-meta">Confirm this number with the viewer before verifying it.</p>
+                  {% endif %}
+                {% else %}
+                  <p class="album-meta">Texts off</p>
+                {% endif %}
+                <div class="share-actions">
+                  {% if preferences.phone and preferences.phone_consented_at and not preferences.phone_verified_at %}
+                    <form method="post" action="{% url 'verify_viewer_phone' viewer.pk %}">
+                      {% csrf_token %}
+                      <input type="hidden" name="phone" value="{{ preferences.phone }}">
+                      <button class="primary" type="submit" aria-label="Verify number for {{ viewer.get_username }}">Verify number</button>
+                    </form>
+                  {% endif %}
+                  <form method="post" action="{% url 'revoke_viewer' viewer.pk %}">
+                    {% csrf_token %}
+                    <button class="secondary" type="submit" aria-label="Revoke access for {{ viewer.get_username }}">Revoke access</button>
+                  </form>
+                </div>
+              {% endwith %}
             </li>
           {% endfor %}
         </ul>

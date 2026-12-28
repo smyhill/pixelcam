@@ -1,9 +1,8 @@
 from django.contrib import admin, messages
-from django.db import transaction
-from django.utils import timezone
+from django.core.exceptions import ValidationError
 
 from .models import Album, DeliveryPreferences
-from .outbox import set_album_publication
+from .outbox import set_album_publication, verify_delivery_phone
 
 
 @admin.register(Album)
@@ -39,18 +38,17 @@ class DeliveryPreferencesAdmin(admin.ModelAdmin):
         return False
 
     @admin.action(description="Verify one selected phone after confirming it with the viewer")
-    @transaction.atomic
     def verify_phone(self, request, queryset):
         if queryset.count() != 1:
             self.message_user(request, "Select one confirmed phone.", messages.ERROR)
             return
-        preference = queryset.select_for_update().get()
-        verified = DeliveryPreferences.objects.filter(phone=preference.phone, phone_verified_at__isnull=False)
-        if not preference.phone or not preference.phone_consented_at or verified.exclude(pk=preference.pk).exists():
-            self.message_user(request, "The number needs opt-in or already belongs to another verified viewer.", messages.ERROR)
-            return
-        preference.phone_verified_at = timezone.now()
-        preference.save(update_fields=["phone_verified_at"])
-        self.message_user(request, "Phone verified for future Pixel Post texts.", messages.SUCCESS)
+        try:
+            verify_delivery_phone(queryset)
+        except DeliveryPreferences.DoesNotExist:
+            self.message_user(request, "This viewer has no delivery preferences.", messages.ERROR)
+        except ValidationError as error:
+            self.message_user(request, error.messages[0], messages.ERROR)
+        else:
+            self.message_user(request, "Phone verified for future Pixel Post texts.", messages.SUCCESS)
 
     actions = [verify_phone]

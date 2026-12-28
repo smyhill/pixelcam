@@ -247,6 +247,77 @@ class ViewerInvitationTests(TestCase):
         self.assertTrue(self.users.get(pk=viewer.pk).is_active)
         self.assertIsNone(ViewerInvite.objects.get(pk=digest).cancelled_at)
 
+    def test_manage_viewers_verifies_only_the_number_the_owner_confirmed(self):
+        viewer = self.users.create_user("text-viewer")
+        original = "+12025550123"
+        current = "+12025550124"
+        preference = DeliveryPreferences.objects.create(user=viewer, phone=original, phone_consented_at=timezone.now())
+        page = reverse("manage_viewers")
+        verify = reverse("verify_viewer_phone", args=[viewer.pk])
+        sender = Client()
+        sender.force_login(viewer)
+        self.assertEqual(sender.post(verify, {"phone": original}).status_code, 403)
+        self.assertNotContains(sender.get(reverse("albums")), original)
+
+        manager = Client(enforce_csrf_checks=True)
+        manager.force_login(self.owner)
+        before = manager.get(page)
+        self.assertContains(before, original)
+        self.assertContains(before, "Awaiting verification")
+        self.assertContains(before, "Verify number for text-viewer")
+        self.assertEqual(manager.get(verify).status_code, 405)
+        self.assertEqual(manager.post(verify, {"phone": original}).status_code, 403)
+        csrf = {"X-CSRFToken": manager.cookies["csrftoken"].value}
+
+        sender.post(self.preferences, {"sms_enabled": "on", "phone": current})
+        stale = manager.post(verify, {"phone": original}, headers=csrf, follow=True)
+        self.assertContains(stale, "The phone number changed.")
+        preference.refresh_from_db()
+        self.assertIsNone(preference.phone_verified_at)
+        success = manager.post(verify, {"phone": current}, headers=csrf, follow=True)
+        self.assertContains(success, "Phone verified for future Pixel Post texts.")
+        self.assertContains(success, "Texts opted in · Verified")
+        self.assertNotContains(success, "Verify number for text-viewer")
+        self.assertFalse(PixelPostDryRun.objects.exists())
+        preference.refresh_from_db()
+        self.assertIsNotNone(preference.phone_verified_at)
+
+        album = Album.objects.create(id=uuid4(), duration_ms=100)
+        Photo.objects.create(id=uuid4(), album=album, event_id=uuid4(), offset_ms=10,
+                             burst_index=0, width=24, height=24, byte_count=1, sha256="0" * 64)
+        publish = reverse("album_publication", args=[album.pk])
+        with self.settings(PIXELCAM_TEXTBELT_KEY="mock-configured-key"):
+            self.assertEqual(manager.post(publish, {"action": "publish"}, headers=csrf).status_code, 302)
+        job = PixelPostDryRun.objects.get(album=album, viewer=viewer)
+        self.assertTrue(job.live_sms)
+        self.assertEqual(job.channel, PixelPostDryRun.Channel.VIEWER_SMS)
+        self.assertEqual(job.status, PixelPostDryRun.Status.QUEUED)
+        self.assertEqual(mail.outbox, [])
+
+    def test_phone_verification_rejects_duplicates_missing_consent_and_inactive_viewers(self):
+        number = "+12025550123"
+        now = timezone.now()
+        verified = self.users.create_user("already-verified")
+        duplicate = self.users.create_user("duplicate-number")
+        legacy = self.users.create_user("no-consent")
+        inactive = self.users.create_user("inactive-opt-in", is_active=False)
+        DeliveryPreferences.objects.create(user=verified, phone=number, phone_consented_at=now, phone_verified_at=now)
+        for viewer, consent in ((duplicate, now), (legacy, None), (inactive, now)):
+            DeliveryPreferences.objects.create(user=viewer, phone=number, phone_consented_at=consent)
+
+        self.client.force_login(self.owner)
+        panel = self.client.get(reverse("manage_viewers"))
+        self.assertContains(panel, "Texts opted in · Verified")
+        self.assertNotContains(panel, "inactive-opt-in")
+        self.assertNotContains(panel, "Verify number for no-consent")
+        for viewer, error in ((duplicate, "already verified for another account"), (legacy, "opt in to texts first")):
+            path = reverse("verify_viewer_phone", args=[viewer.pk])
+            outcome = self.client.post(path, {"phone": number}, follow=True)
+            self.assertContains(outcome, error)
+            self.assertIsNone(DeliveryPreferences.objects.get(user=viewer).phone_verified_at)
+        inactive_path = reverse("verify_viewer_phone", args=[inactive.pk])
+        self.assertEqual(self.client.post(inactive_path, {"phone": number}).status_code, 404)
+
     def test_viewers_can_change_their_own_preferences(self):
         viewer = self.users.create_user("viewer")
         another = DeliveryPreferences.objects.create(user=self.owner, email="owner@example.invalid")

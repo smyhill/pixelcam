@@ -3,7 +3,8 @@ from uuid import uuid4
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
-from django.db import transaction
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError, transaction
 from django.db.models import Q
 from django.urls import reverse
 from django.utils import timezone
@@ -98,6 +99,26 @@ def update_delivery_preferences(user, destinations):
     if preferences.phone and preferences.phone_consented_at is None:
         preferences.phone_consented_at = timezone.now()
     preferences.save(update_fields=["email", "phone", "phone_consented_at", "phone_verified_at"])
+
+
+def verify_delivery_phone(preferences, *, expected_phone=None):
+    number_in_use = "This number is already verified for another account."
+    try:
+        with transaction.atomic():
+            preference = preferences.select_for_update().get()
+            if not preference.phone or not preference.phone_consented_at:
+                raise ValidationError("The viewer needs to opt in to texts first.")
+            if expected_phone is not None and preference.phone != expected_phone:
+                raise ValidationError("The phone number changed. Confirm the current number before verifying it.")
+            if preference.phone_verified_at:
+                return
+            verified = DeliveryPreferences.objects.filter(phone=preference.phone, phone_verified_at__isnull=False)
+            if verified.exists():
+                raise ValidationError(number_in_use)
+            preference.phone_verified_at = timezone.now()
+            preference.save(update_fields=["phone_verified_at"])
+    except IntegrityError as error:
+        raise ValidationError(number_in_use) from error
 
 
 def _eligible(job):

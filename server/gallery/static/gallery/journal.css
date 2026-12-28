@@ -444,6 +444,7 @@ button { cursor: pointer; font: inherit; }
 .post-outbox th, .post-outbox td { padding: .55rem .5rem; border-bottom: 1px solid var(--edge); }
 .delivery-history, .viewer-list { display: grid; gap: .6rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
 .viewer-list :is(h2, h3) { margin: 0 0 .4rem; font: 500 1.2rem Georgia, serif; }
+.viewer-phone { margin: .25rem 0; font-variant-numeric: tabular-nums; }
 .viewer-management { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: 1.5rem; }
 .delivery-entry { padding: .85rem 1rem; }
 .delivery-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; }

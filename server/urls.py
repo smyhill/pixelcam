@@ -34,6 +34,7 @@ urlpatterns = [
     path("accounts/invites/", accounts.invite_viewer, name="invite_viewer"),
     path("accounts/invites/cancel/", accounts.cancel_viewer_invite, name="cancel_viewer_invite"),
     path("accounts/viewers/", accounts.manage_viewers, name="manage_viewers"),
+    path("accounts/viewers/<int:account_id>/verify-phone/", accounts.verify_viewer_phone, name="verify_viewer_phone"),
     path("accounts/viewers/<int:account_id>/revoke/", accounts.revoke_viewer, name="revoke_viewer"),
     path("accounts/requests/", accounts.viewer_requests, name="viewer_requests"),
     path("accounts/requests/<int:account_id>/", accounts.review_viewer_request, name="review_viewer_request"),
