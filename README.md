@@ -31,9 +31,26 @@ On explicit end, `manifest.json` records the duration, status, expected photo ID
 
 [Alpha specification](docs/ALPHA_SPEC.md) · [Test status](docs/STATUS.md)
 
+## Local gallery
+
+Install Django and run the local setup commands. The gallery listens on the Mac's loopback address. SQLite, the Django key and photos are stored in ignored `data/`.
+
+```sh
+python3.12 -m venv .venv
+.venv/bin/python -m pip install -r server/requirements.txt
+./tools/gallery migrate
+./tools/gallery createsuperuser
+./tools/gallery import_session "/Volumes/NO NAME/pixelcam/sessions/<session-id>"
+./tools/gallery serve
+```
+
+Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are drafts and are visible to staff. Importing the same session again keeps one album. Non-staff users can see published albums after sign-in. Originals and downloads always require authorization. The admin can publish a draft from its album record.
+
+Run the gallery tests with `./tools/gallery test gallery`.
+
 ## Synthetic ingest client
 
-Once the local ingest API is running, set `PIXELCAM_DEVICE_TOKEN` to its test device token in the environment. The client generates three JPEGs, retries an upload, tests incomplete finalization, and completes the session twice.
+The device API is planned. When it is available, set `PIXELCAM_DEVICE_TOKEN` to its test device token in the environment. The client generates three JPEGs, retries an upload, tests incomplete finalization, and completes the session twice.
 
 ```sh
 python3.12 -m venv .venv

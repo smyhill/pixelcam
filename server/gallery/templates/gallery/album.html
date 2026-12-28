@@ -1,0 +1,26 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Camera session · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <div class="album-heading">
+    <h1>Camera session</h1>
+    {% if not album.published %}<span class="draft">Draft</span>{% endif %}
+  </div>
+  <p class="album-meta">{{ album.photos.count }} photo{{ album.photos.count|pluralize }} · {{ album.duration_seconds|floatformat:1 }} seconds · Capture date unavailable</p>
+  <div class="photo-grid">
+  {% for photo in album.photos.all %}
+    <figure class="photo-card">
+      <a href="{% url 'photo' photo.pk %}">
+        <img src="{% url 'photo' photo.pk %}" alt="View original photo at {{ photo.offset_seconds|floatformat:1 }} seconds"
+             width="{{ photo.width }}" height="{{ photo.height }}" loading="lazy">
+      </a>
+      <figcaption>
+        <span>+{{ photo.offset_seconds|floatformat:1 }} s</span>
+        <a href="{% url 'download' photo.pk %}">Download</a>
+      </figcaption>
+    </figure>
+  {% empty %}
+    <p>This session contains no photos.</p>
+  {% endfor %}
+  </div>
+{% endblock %}

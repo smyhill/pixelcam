@@ -32,9 +32,15 @@
 - On the board, one single shot and one burst produced a completed four-photo session. A read-only esptool probe reset a second session with one saved image before `e`. The next boot marked it interrupted and refused a subsequent end command because no session was active.
 - Read both manifests from the Mac's card reader. The complete manifest matched all four photo IDs and sidecars, and the interrupted session retained its one photo and sidecar without a completion list. All five 640×480 JPEGs decoded. Verified separate event IDs for the single shot and burst, and null wall-clock and heart-rate fields.
 
+## Local gallery
+
+- Pushed and verified the offline-session firmware commit `b093993` on public `origin/main`.
+- Started the Django 5.2 gallery on `127.0.0.1:8000` and imported the real completed four-photo session from the FAT32 card as an owner-visible draft. The second import found the existing album. All four originals and downloads served byte-for-byte matches to their microSD files after owner sign-in. Anonymous requests for the album, originals and downloads redirected to sign-in.
+- The SQLite database, originals and local credentials live under ignored `data/`. The interrupted session remains on the card. The device API, favorites and sync are pending.
+
 ### Next bench action
 
-Test a full-card or interrupted-write case on a disposable fixture, then ingest a completed session into the local gallery. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
+Test a full-card or interrupted-write case on a disposable fixture. The build, upload and monitor commands used for the bench are below. Reconfirm the serial path if the board has been reconnected.
 
 ```sh
 cd ~/Projects/pixelcam

@@ -1,0 +1,50 @@
+from django.conf import settings
+from django.db import models
+
+
+class Album(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    duration_ms = models.PositiveIntegerField()
+    imported_at = models.DateTimeField(auto_now_add=True)
+    published = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-imported_at", "id"]
+
+    def __str__(self):
+        return f"Camera session {self.id}"
+
+    @property
+    def photo_directory(self):
+        return settings.PRIVATE_PHOTOS / str(self.pk)
+
+    @property
+    def duration_seconds(self):
+        return self.duration_ms / 1000
+
+
+class Photo(models.Model):
+    id = models.UUIDField(primary_key=True, editable=False)
+    album = models.ForeignKey(Album, on_delete=models.CASCADE, related_name="photos")
+    event_id = models.UUIDField()
+    offset_ms = models.PositiveIntegerField()
+    burst_index = models.PositiveIntegerField()
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    byte_count = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["offset_ms", "burst_index", "id"]
+
+    @property
+    def filename(self):
+        return f"{self.pk}.jpg"
+
+    @property
+    def file_path(self):
+        return self.album.photo_directory / self.filename
+
+    @property
+    def offset_seconds(self):
+        return self.offset_ms / 1000

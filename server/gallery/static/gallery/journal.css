@@ -1,0 +1,74 @@
+:root {
+  color-scheme: light;
+  --paper: #f7f5ee;
+  --surface: #fffcf6;
+  --ink: #253229;
+  --muted: #526054;
+  --accent: #335a43;
+  --edge: #dddcd1;
+  font-family: system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: var(--accent); text-underline-offset: .18em; }
+a:focus-visible, button:focus-visible, input:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+.wrap { width: min(100% - 2rem, 64rem); margin-inline: auto; }
+.site-header { border-bottom: 1px solid var(--edge); }
+.menu { display: flex; align-items: center; justify-content: space-between; min-height: 3.75rem; }
+.wordmark { color: var(--ink); font: 700 1.35rem Georgia, serif; text-decoration: none; }
+main { padding-block: clamp(1.5rem, 5vw, 3.5rem) 3rem; }
+h1 { margin: 0 0 .65rem; font: 500 clamp(2.25rem, 6vw, 4.25rem)/1.04 Georgia, serif; }
+h2 { margin: 0; font: 500 1.65rem Georgia, serif; }
+p { line-height: 1.55; }
+.back { display: inline-block; margin-bottom: 1rem; }
+.album-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: .65rem; }
+.album-meta { margin: 0 0 1.5rem; color: var(--muted); }
+.draft {
+  display: inline-block;
+  padding: .2rem .65rem;
+  border-radius: 1rem;
+  background: #e1e9dc;
+  color: #354c3c;
+  font-size: .8rem;
+  font-weight: 650;
+}
+.album-grid, .photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+}
+.album-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+.album-card, .photo-card, .login-card {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: .85rem;
+  background: var(--surface);
+}
+.album-card { display: block; color: var(--ink); text-decoration: none; }
+.album-card:hover h2 { text-decoration: underline; }
+.album-card img, .photo-card img { display: block; width: 100%; height: auto; background: #e7e5dc; }
+.album-card img { aspect-ratio: 4 / 3; object-fit: cover; }
+.card-body, figcaption { padding: .9rem 1rem; }
+.card-body p { color: var(--muted); margin-block: .3rem .55rem; }
+figcaption { display: flex; justify-content: space-between; gap: .5rem; color: var(--muted); }
+.login-card { max-width: 26rem; margin: 1rem auto; padding: clamp(1rem, 5vw, 2rem); }
+label { display: block; font-weight: 650; margin-bottom: .3rem; }
+input:not([type="hidden"]) {
+  width: 100%;
+  padding: .65rem;
+  border: 1px solid #8a958b;
+  border-radius: .35rem;
+  background: white;
+  font: inherit;
+}
+button { cursor: pointer; font: inherit; }
+.text-button { border: 0; padding: .55rem; color: var(--accent); background: transparent; }
+.primary { border: 0; border-radius: .35rem; padding: .65rem 1rem; color: white; background: var(--accent); }
+.errorlist { color: #8c291a; padding-left: 1.25rem; }

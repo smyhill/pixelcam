@@ -1,0 +1,23 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Albums · PixelCam{% endblock %}
+{% block content %}
+  <h1>Albums</h1>
+  <div class="album-grid">
+  {% for album in albums %}
+    {% with first=album.photos.all.0 %}
+      <a class="album-card" href="{% url 'album' album.pk %}">
+        {% if first %}
+          <img src="{% url 'photo' first.pk %}" alt="" width="{{ first.width }}" height="{{ first.height }}">
+        {% endif %}
+        <div class="card-body">
+          <h2>Camera session</h2>
+          <p>{{ album.photos.count }} photo{{ album.photos.count|pluralize }} · Imported {{ album.imported_at|date:"M j, Y" }}</p>
+          {% if not album.published %}<span class="draft">Draft</span>{% endif %}
+        </div>
+      </a>
+    {% endwith %}
+  {% empty %}
+    <p>No albums to show yet.</p>
+  {% endfor %}
+  </div>
+{% endblock %}

@@ -1,0 +1,25 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+umask 077
+mkdir -p data
+if [ -z "${DJANGO_SECRET_KEY:-}" ]; then
+  DJANGO_SECRET_KEY="$(.venv/bin/python - <<'PY'
+from pathlib import Path
+from secrets import token_urlsafe
+
+key_file = Path("data/.django-secret")
+try:
+    with key_file.open("x", encoding="ascii") as output:
+        output.write(token_urlsafe(48))
+except FileExistsError:
+    pass
+print(key_file.read_text(encoding="ascii"))
+PY
+)"
+  export DJANGO_SECRET_KEY
+fi
+if [ "${1:-}" = serve ]; then
+  exec .venv/bin/python server/manage.py runserver 127.0.0.1:8000 --noreload
+fi
+exec .venv/bin/python server/manage.py "$@"
