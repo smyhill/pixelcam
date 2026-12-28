@@ -317,6 +317,7 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The support thread in the Workspace inbox had no approval reply. The hosted no-send preflight passed with 1,700 credits.
 - With Simon's approval, attempted one live owner-only SMS using the existing private synthetic draft while automatic sending remained disabled. Textbelt rejected the request for a URL restriction and returned no message ID. The no-send preflight still reported 1,700 credits afterward.
+- Textbelt support subsequently confirmed that URL sending is enabled for the key. A live receipt test is still pending, and automatic sending remains disabled.
 
 ## Offline capture dates
 
