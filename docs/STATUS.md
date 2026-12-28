@@ -223,3 +223,4 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The owner can favorite, hide, and restore a draft photo directly in the full-screen viewer. The grid and counts update as edits save. Removing the current favorite advances to a remaining favorite or returns to the empty Favorites view.
 - Photos follow a horizontal gesture and slide into place on release. Buttons and arrow keys use the same directional transition. Reduced-motion preferences skip the animation.
 - Tested in a phone-sized browser with synthetic photos, including both swipe directions, favorite and hide/restore actions, and removing photos from Favorites. The automated checks cover CSRF and existing owner/viewer permissions.
+- Deployed `8962c67` to Render. Verified the fingerprinted animation asset and favorite, hide, and restore responses over HTTPS on a private synthetic draft. Removed the draft, photo, and test session afterward.
