@@ -369,3 +369,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Simon confirmed receipt of the owner review text and access to its draft link. A separate, approved test viewer opted in using the same confirmed number. Verified that an authenticated viewer could open the published synthetic album but could not open the private draft.
 - Sent one published-album SMS through Textbelt with automatic sending paused. Textbelt accepted it and the carrier reported delivery. The remaining balance was 1,698 credits.
 - Deactivated the test viewer and cleared the test delivery number after the send. The synthetic published album remains available to signed-in accounts to verify the received link.
+
+## Automatic Pixel Post SMS enabled
+
+- Simon authorized automatic sending after the owner and published-album tests passed. Confirmed that no live SMS jobs were queued or running and no viewer numbers were both verified and opted in before enabling Textbelt in Render. The current application revision restarted successfully with the existing 20-text daily limit.
+- Verified live SMS settings and an empty live queue after restart. The no-send Textbelt preflight still reported 1,698 credits. Earlier dry-run entries remain previews.
+- Replied in the original Textbelt support thread from Simon's Workspace account to ask about a dedicated sending number for the low-volume private gallery, including availability, fees, and setup.
