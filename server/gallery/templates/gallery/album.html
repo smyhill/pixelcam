@@ -20,7 +20,7 @@
           {% else %}
             <button class="primary" type="submit" name="action" value="publish"
                     aria-describedby="publish-help">Publish album</button>
-            <p id="publish-help">Share with signed-in viewers{% if has_telemetry %}, including heart-rate telemetry{% endif %}.</p>
+            <p id="publish-help">Share with signed-in viewers{% if has_telemetry %}, including heart-rate telemetry{% endif %}. Queue Pixel Post dry runs for viewers who opted in.</p>
           {% endif %}
         </form>
       {% endif %}

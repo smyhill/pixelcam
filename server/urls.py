@@ -13,6 +13,7 @@ urlpatterns = [
     path("albums/<uuid:album_id>/publication/", views.album_publication, name="album_publication"),
     path("albums/<uuid:album_id>/photos/<uuid:photo_id>/review/", views.photo_review, name="photo_review"),
     path("albums/<uuid:album_id>/pixel-post/", views.pixel_post, name="pixel_post"),
+    path("albums/<uuid:album_id>/pixel-post/run/", views.run_pixel_post, name="run_pixel_post"),
     path("albums/<uuid:album_id>/pixel-post/cover.jpg", views.pixel_post, {"variant": "cover"},
          name="pixel_post_cover"),
     path("albums/<uuid:album_id>/pixel-post/preview.eml", views.pixel_post, {"variant": "email"},

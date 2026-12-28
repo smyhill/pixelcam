@@ -16,6 +16,7 @@ from django.views.decorators.http import require_http_methods
 
 from .forms import DeliveryPreferencesForm
 from .models import DeliveryPreferences, ViewerInvite
+from .outbox import update_delivery_preferences
 from .permissions import is_owner
 
 
@@ -85,7 +86,7 @@ def delivery_preferences(request):
     if request.method == "POST":
         form = DeliveryPreferencesForm(request.POST)
         if form.is_valid():
-            DeliveryPreferences.objects.update_or_create(user=request.user, defaults=form.destinations())
+            update_delivery_preferences(request.user, form.destinations())
             return redirect(reverse("delivery_preferences") + "?saved=1")
     else:
         preferences = DeliveryPreferences.objects.filter(user=request.user).first()

@@ -55,6 +55,8 @@ Run the gallery tests with `./tools/gallery test gallery`.
 
 Open **Preview Pixel Post** from an album page as staff to see the email and MMS versions with the album cover and private album link. The email preview can be downloaded as an `.eml` with an inline JPEG. Pixel Post runs in preview mode without sending messages.
 
+Publishing an album with photos queues one local dry run per active viewer and selected channel. The owner can open **Preview Pixel Post** and select **Process outbox** to build the email and MMS payloads locally and see their status. Returning an album to draft cancels pending work. Changing a delivery preference cancels pending work for that viewer and channel. Republishing can requeue eligible work while preserving completed dry runs.
+
 Use **Invite a viewer** to create a one-use link that expires after seven days. The invitee can create an account and choose email, MMS, both, or neither. They can change their choices under **Delivery preferences**. Destinations are saved locally for future verification. An invite generated on the local gallery works on this Mac. Use the hosted gallery to invite viewers from other devices.
 
 ## Local device sync

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class Album(models.Model):
@@ -83,3 +84,28 @@ class DeliveryPreferences(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=16, blank=True)
+
+
+class PixelPostDryRun(models.Model):
+    class Channel(models.TextChoices):
+        EMAIL = "email", "Email"
+        MMS = "mms", "MMS"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        COMPLETE = "complete", "Dry run complete"
+        CANCELLED = "cancelled", "Cancelled"
+        NEEDS_COVER = "needs_cover", "Needs a readable cover"
+
+    album = models.ForeignKey(Album, on_delete=models.CASCADE, related_name="pixel_post_dry_runs")
+    viewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    photo = models.ForeignKey(Photo, on_delete=models.SET_NULL, null=True)
+    channel = models.CharField(max_length=5, choices=Channel.choices)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.QUEUED)
+    queued_at = models.DateTimeField(default=timezone.now)
+    payload_bytes = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=("album", "viewer", "channel"), name="unique_pixel_post_dry_run",
+        )]

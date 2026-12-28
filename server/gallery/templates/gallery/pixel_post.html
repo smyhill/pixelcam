@@ -33,4 +33,27 @@
       </div>
     </section>
   </div>
+  {% if is_pixelcam_owner %}
+    <section class="post-card post-outbox" aria-labelledby="outbox-title">
+      <h2 id="outbox-title">Dry-run outbox</h2>
+      {% if outbox_jobs %}
+        <table>
+          <thead><tr><th scope="col">Viewer</th><th scope="col">Channel</th><th scope="col">Status</th></tr></thead>
+          <tbody>
+          {% for job in outbox_jobs %}
+            <tr><td>{{ job.viewer.username }}</td><td>{{ job.get_channel_display }}</td><td>{{ job.get_status_display }}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      {% else %}
+        <p>No dry runs queued for this album.</p>
+      {% endif %}
+      {% if album.published and outbox_pending %}
+        <form method="post" action="{% url 'run_pixel_post' album.pk %}">
+          {% csrf_token %}
+          <button class="secondary" type="submit">Process outbox</button>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
 {% endblock %}

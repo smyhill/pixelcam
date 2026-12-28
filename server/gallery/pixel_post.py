@@ -8,6 +8,22 @@ from PIL import Image, ImageOps
 from .storage import MAX_JPEG_BYTES, MAX_PIXELS
 
 
+def message_context(album, album_url):
+    subject = "Pixel went for a walk!"
+    email_intro = "Come see what Pixel saw along the way."
+    email_link_text = "See the walk photos"
+    return {
+        "album": album,
+        "album_url": album_url,
+        "album_title": " ".join(album.title.split()),
+        "subject": subject,
+        "email_intro": email_intro,
+        "email_link_text": email_link_text,
+        "email_text": f"{email_intro}\n\n{email_link_text}\n{album_url}",
+        "mms_caption": f"{subject} Take a peek.",
+    }
+
+
 def preview_jpeg(photo):
     if photo is None:
         return None

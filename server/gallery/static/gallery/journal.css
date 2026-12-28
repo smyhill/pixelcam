@@ -141,3 +141,6 @@ button { cursor: pointer; font: inherit; }
 }
 .mms-preview p { margin: .65rem .85rem; }
 .mms-missing { color: var(--muted); }
+.post-outbox { margin-top: 1rem; }
+.post-outbox table { width: 100%; margin-block: .75rem; border-collapse: collapse; text-align: left; }
+.post-outbox th, .post-outbox td { padding: .55rem .5rem; border-bottom: 1px solid var(--edge); }

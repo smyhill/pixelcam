@@ -143,3 +143,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 ## Owner permissions
 
 - Configured Simon’s existing account as the sole owner for album publication, viewer invites, and Django admin. Verified those controls on the running gallery. Automated tests cover denied publishing and invites for staff and other superusers, including attempts to publish through Django admin.
+
+## Local Pixel Post outbox
+
+- Album publication queues one durable dry run per active viewer and enabled channel. The album page and Django admin use the same transaction. Owner-only processing builds email and MMS payloads in memory and records their results in SQLite.
+- Verified that repeat publication creates no duplicate jobs, preference changes and unpublishing cancel pending jobs, and an unreadable cover leaves MMS pending for review. All 22 automated tests passed.
+- Completed three dry runs on a private copy of a local album using test viewer accounts. Applied the migration and restarted the local gallery. The test left the live publication states and queue intact. No real messages were sent. Photos and telemetry stayed off GitHub.

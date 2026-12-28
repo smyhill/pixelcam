@@ -10,8 +10,9 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .forms import AlbumTitleForm
 from .models import Album, Photo, SessionTelemetry
+from .outbox import PENDING, run_album_dry_runs, set_album_publication
 from .permissions import is_owner
-from .pixel_post import email_preview, preview_jpeg
+from .pixel_post import email_preview, message_context, preview_jpeg
 from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
 
 
@@ -69,13 +70,14 @@ def album(request, album_id):
 def album_publication(request, album_id):
     if not is_owner(request.user):
         raise PermissionDenied
-    album = get_object_or_404(visible_albums(request.user), pk=album_id)
     action = request.POST.get("action")
     if action not in {"publish", "unpublish"}:
         return HttpResponseBadRequest("Unknown publication action.")
-    album.published = action == "publish"
-    album.save(update_fields=["published"])
-    return redirect("album", album_id=album.pk)
+    try:
+        set_album_publication(album_id, published=action == "publish")
+    except Album.DoesNotExist as error:
+        raise Http404 from error
+    return redirect("album", album_id=album_id)
 
 
 @never_cache
@@ -113,27 +115,32 @@ def pixel_post(request, album_id, variant="page"):
         return HttpResponse(jpeg, content_type="image/jpeg")
 
     album_url = request.build_absolute_uri(reverse("album", args=[album.pk]))
-    title = " ".join(album.title.split())
-    subject = "Pixel went for a walk!"
-    email_intro = "Come see what Pixel saw along the way."
-    email_link_text = "See the walk photos"
-    context = {
-        "album": album,
-        "album_url": album_url,
-        "album_title": title,
-        "subject": subject,
-        "email_intro": email_intro,
-        "email_link_text": email_link_text,
-        "email_text": f"{email_intro}\n\n{email_link_text}\n{album_url}",
-        "mms_caption": f"{subject} Take a peek.",
-        "cover_url": reverse("pixel_post_cover", args=[album.pk]) if jpeg else None,
-    }
+    context = message_context(album, album_url)
     if variant == "email":
         return HttpResponse(
             email_preview(context, jpeg), content_type="message/rfc822",
             headers={"Content-Disposition": 'attachment; filename="pixel-post-preview.eml"'},
         )
+    context["cover_url"] = reverse("pixel_post_cover", args=[album.pk]) if jpeg else None
+    if is_owner(request.user):
+        jobs = list(album.pixel_post_dry_runs.select_related("viewer").order_by("viewer__username", "channel"))
+        context["outbox_jobs"] = jobs
+        context["outbox_pending"] = any(job.status in PENDING for job in jobs)
     return render(request, "gallery/pixel_post.html", context)
+
+
+@never_cache
+@login_required
+@require_POST
+def run_pixel_post(request, album_id):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    album_url = request.build_absolute_uri(reverse("album", args=[album_id]))
+    try:
+        run_album_dry_runs(album_id, album_url)
+    except Album.DoesNotExist as error:
+        raise Http404 from error
+    return redirect("pixel_post", album_id=album_id)
 
 
 @never_cache
