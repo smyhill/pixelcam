@@ -8,6 +8,9 @@
   <title>{% block title %}PixelCam{% endblock %}</title>
   <link rel="icon" type="image/png" sizes="32x32" href="{% static 'gallery/pixelcam-favicon.png' %}">
   <link rel="stylesheet" href="{% static 'gallery/journal.css' %}">
+  {% if request.resolver_match.url_name == 'albums' or request.resolver_match.url_name == 'photo_library' %}
+    <link rel="stylesheet" href="{% static 'gallery/gallery-transitions.css' %}" media="(prefers-reduced-motion: no-preference)">
+  {% endif %}
   <script src="{% static 'gallery/site-controls.js' %}" defer></script>
 </head>
 <body>

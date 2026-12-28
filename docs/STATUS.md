@@ -300,3 +300,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 > Use case: logo-brand. Edit the supplied PixelCam mark. Preserve the pine-green rounded square, warm ivory camera body, stepped top, tiny apricot shutter square, centered framing, and genuine transparent margin. Replace the segmented shutter inside the camera with one large, bold, unmistakable solid pine-green dog head and neck silhouette in right-facing profile on the ivory lens face. Give the dog a clear nose, pronounced muzzle, and one floppy ear shape, using very few broad contours. Keep one simple lens circle around the dog if it does not compete with the silhouette. Make the dark dog shape occupy most of the lens so it is recognizable at 16 and 32 pixels. Flat, clean shapes and strong contrast. No text, facial lines, fur texture, gradients, drop shadows, extra decorations, or mockup. Export one square app mark with transparent outer corners.
 
 - Deployed `cb06314` to Render. Verified that the live sign-in page references the updated header and favicon and that both HTTPS assets match the committed PNGs.
+
+## Animated Albums and Photos switch
+
+- The selected segment glides between Albums and Photos while the gallery content slides in the same direction. Both tabs keep their usual links, server-rendered pages, and browser history. Reduced-motion settings disable the animation.
+- Verified both slide directions in Chromium at 320px and WebKit at 390px against an isolated gallery with synthetic images. Checked Back, photo pagination, opening the swipe viewer, viewer access, and reduced motion. Passed 50 gallery and device API tests and five hosted settings tests with fresh static assets.

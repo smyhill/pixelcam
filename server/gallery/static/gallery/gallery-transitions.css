@@ -1,0 +1,26 @@
+@view-transition { navigation: auto; }
+
+:root {
+  view-transition-name: none;
+  --gallery-slide: 1.5rem;
+}
+:root:has(.gallery-views[data-current="albums"]) { --gallery-slide: -1.5rem; }
+
+main { view-transition-name: gallery-content; }
+.gallery-views { view-transition-name: gallery-switch; }
+.gallery-view-indicator { view-transition-name: gallery-indicator; }
+
+::view-transition-group(*) {
+  animation-duration: 280ms;
+  animation-timing-function: cubic-bezier(.2, .75, .25, 1);
+}
+::view-transition-group(gallery-content) { animation-name: none; }
+::view-transition-old(gallery-content) { animation-name: gallery-slide-out; }
+::view-transition-new(gallery-content) { animation-name: gallery-slide-in; }
+
+@keyframes gallery-slide-out {
+  to { transform: translateX(calc(-1 * var(--gallery-slide))); opacity: 0; }
+}
+@keyframes gallery-slide-in {
+  from { transform: translateX(var(--gallery-slide)); opacity: 0; }
+}

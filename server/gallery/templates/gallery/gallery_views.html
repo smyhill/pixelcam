@@ -1,4 +1,5 @@
-<nav class="photo-filter gallery-views" aria-label="Gallery views">
+<nav class="gallery-views" data-current="{{ current }}" aria-label="Gallery views">
+  <span class="gallery-view-indicator" aria-hidden="true"></span>
   <a href="{% url 'albums' %}"{% if current == 'albums' %} aria-current="true"{% endif %}>Albums</a>
   <a href="{% url 'photo_library' %}"{% if current == 'photos' %} aria-current="true"{% endif %}>Photos</a>
 </nav>
