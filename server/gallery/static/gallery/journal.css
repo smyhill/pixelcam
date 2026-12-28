@@ -426,3 +426,11 @@ button { cursor: pointer; font: inherit; }
 .post-outbox { margin-top: 1rem; }
 .post-outbox table { width: 100%; margin-block: .75rem; border-collapse: collapse; text-align: left; }
 .post-outbox th, .post-outbox td { padding: .55rem .5rem; border-bottom: 1px solid var(--edge); }
+.delivery-history { display: grid; gap: .6rem; margin: 1.25rem 0 0; padding: 0; list-style: none; }
+.delivery-entry { padding: .85rem 1rem; }
+.delivery-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: .35rem 1rem; }
+.delivery-heading h2 { font-size: 1.2rem; }
+.delivery-entry p { margin: .3rem 0 0; color: var(--muted); font-size: .9rem; }
+.delivery-status { padding: .15rem .55rem; border-radius: 1rem; background: #eee9df; font-size: .8rem; font-weight: 650; }
+.delivery-status[data-status="complete"], .delivery-status[data-status="accepted"] { background: var(--wash); color: var(--ink); }
+.delivery-status:is([data-status="uncertain"], [data-status="rejected"], [data-status="failed"]) { background: #f3e3d2; color: #783e1f; }

@@ -306,3 +306,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The selected segment glides between Albums and Photos while the gallery content slides in the same direction. Both tabs keep their usual links, server-rendered pages, and browser history. Reduced-motion settings disable the animation.
 - Verified both slide directions in Chromium at 320px and WebKit at 390px against an isolated gallery with synthetic images. Checked Back, photo pagination, opening the swipe viewer, viewer access, and reduced motion. Passed 50 gallery and device API tests and five hosted settings tests with fresh static assets.
 - Deployed `74a9d0f` to Render and verified that both fingerprinted stylesheets served over HTTPS on `pixelcam.myhill.net` match the release.
+
+## Pixel Post delivery history
+
+- Added an owner-only history under **Menu → Pixel Post history** and linked it from each album's Pixel Post preview. It lists review alerts and viewer notifications newest first, with their album, channel, account, preview or live mode, queue time, and current status. The page is read-only and uses the existing outbox records.
+- Passed 52 gallery and device API tests and five hosted settings tests. At phone widths, verified both pages of history, album and preview links, and that viewers cannot see the menu item or open the page. The dry-run worker processed synthetic owner SMS, viewer SMS, and email jobs. A simulated uncertain live result stayed untouched and no real messages were sent.

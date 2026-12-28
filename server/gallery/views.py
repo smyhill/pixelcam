@@ -286,6 +286,21 @@ def photo_review(request, album_id, photo_id):
 @never_cache
 @login_required
 @require_safe
+def pixel_post_history(request):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    jobs = PixelPostDryRun.objects.select_related("album", "viewer").only(
+        "album__title", "viewer__username", "channel", "status", "attempts", "queued_at", "live_sms",
+    ).order_by("-queued_at", "-pk")
+    return render(request, "gallery/pixel_post_history.html", {
+        "jobs": Paginator(jobs, 25).get_page(request.GET.get("page")),
+        "live_sms_enabled": bool(settings.PIXELCAM_TEXTBELT_KEY),
+    })
+
+
+@never_cache
+@login_required
+@require_safe
 def pixel_post(request, album_id, variant="page"):
     if not request.user.is_staff:
         raise PermissionDenied

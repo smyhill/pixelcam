@@ -33,6 +33,7 @@
   {% if is_pixelcam_owner %}
     <section class="post-card post-outbox" aria-labelledby="outbox-title">
       <h2 id="outbox-title">{% if live_sms_enabled %}Outbox{% else %}Dry-run outbox{% endif %}</h2>
+      <p><a href="{% url 'pixel_post_history' %}">View delivery history</a></p>
       {% if owner_review_sms %}
         <details>
           <summary>Owner review text</summary>
@@ -46,7 +47,7 @@
           {% for job in outbox_jobs %}
             <tr>
               <td>{{ job.viewer.username }}</td><td>{{ job.get_channel_display }}</td>
-              <td>{% if job.status == "queued" and job.attempts %}Waiting to retry{% else %}{{ job.get_status_display }}{% endif %}
+              <td>{{ job.status_label }}
                 {% if job.provider_id %}<br><a href="https://textbelt.com/status/{{ job.provider_id }}" rel="noreferrer">Check text status</a>{% endif %}
               </td>
             </tr>

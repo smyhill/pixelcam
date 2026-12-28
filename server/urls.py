@@ -14,6 +14,7 @@ urlpatterns = [
     path("sync/", views.sync_status, name="sync_status"),
     path("backups/", views.backups, name="backups"),
     path("backups/download/", views.download_backup, name="download_backup"),
+    path("pixel-post/history/", views.pixel_post_history, name="pixel_post_history"),
     path("albums/<uuid:album_id>/", views.album, name="album"),
     path("albums/<uuid:album_id>/publication/", views.album_publication, name="album_publication"),
     path("albums/<uuid:album_id>/photos/<uuid:photo_id>/review/", views.photo_review, name="photo_review"),

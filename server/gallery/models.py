@@ -174,6 +174,12 @@ class PixelPostDryRun(models.Model):
     sms_started_at = models.DateTimeField(null=True, db_index=True)
     provider_id = models.CharField(max_length=32, blank=True)
 
+    @property
+    def status_label(self):
+        if self.status == self.Status.QUEUED and self.attempts:
+            return "Waiting to retry"
+        return self.get_status_display()
+
     class Meta:
         constraints = [models.UniqueConstraint(
             fields=("album", "viewer", "channel"), name="unique_pixel_post_dry_run",

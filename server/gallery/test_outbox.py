@@ -11,7 +11,7 @@ from uuid import uuid4
 from django.contrib.auth import get_user_model
 from django.core import mail
 from django.core.management import call_command
-from django.test import Client, TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
@@ -52,6 +52,58 @@ class PixelPostOutboxTests(TestCase):
         viewer = self.users.create_user(username, **account_fields)
         update_delivery_preferences(viewer, {"email": email, "phone": phone})
         return viewer
+
+    @override_settings(PIXELCAM_TEXTBELT_KEY="", PIXELCAM_OWNER_REVIEW_PHONE="")
+    def test_delivery_history_shows_draft_and_viewer_notifications(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid", phone="+12025550123")
+        draft = Album.objects.create(id=uuid4(), title="Synthetic draft walk", duration_ms=300)
+        queue_owner_review(draft)
+        self.assertEqual(self.client.post(self.publication, {"action": "publish"}).status_code, 302)
+        history = reverse("pixel_post_history")
+        self.assertContains(self.client.get(self.preview), f'href="{history}"', count=2)
+        queued = self.client.get(history)
+        self.assertContains(queued, 'data-status="queued"', count=3)
+        self.assertContains(queued, "Live sending is paused")
+        self.assertContains(queued, "Synthetic draft walk")
+        self.assertContains(queued, "Owner review SMS")
+        self.assertContains(queued, "Viewer SMS")
+        self.assertContains(queued, f'href="{reverse("album", args=[draft.pk])}"')
+
+        with patch("gallery.outbox.send_text") as send:
+            call_command("run_pixel_post_worker", once=True, stdout=StringIO())
+            previous_walk = Album.objects.create(id=uuid4(), title="Earlier synthetic walk", duration_ms=200,
+                                                 published=True)
+            uncertain = PixelPostDryRun.objects.create(
+                album=previous_walk, viewer=viewer, channel=PixelPostDryRun.Channel.VIEWER_SMS,
+                status=PixelPostDryRun.Status.UNCERTAIN, live_sms=True, sms_started_at=timezone.now(), attempts=1,
+            )
+            complete = self.client.get(history)
+            self.assertContains(complete, "Dry run complete", count=3)
+            self.assertContains(complete, "Text delivery uncertain")
+            self.assertEqual(complete.context["jobs"][0].pk, uncertain.pk)
+            self.assertEqual(complete.context["jobs"][-1].album_id, draft.pk)
+            self.assertNotContains(complete, "viewer@example.invalid")
+            self.assertNotContains(complete, "+12025550123")
+            self.assertEqual(self.client.post(history).status_code, 405)
+            uncertain.refresh_from_db()
+            self.assertEqual(uncertain.status, PixelPostDryRun.Status.UNCERTAIN)
+            self.assertEqual(uncertain.attempts, 1)
+            send.assert_not_called()
+        self.assertEqual(mail.outbox, [])
+
+    def test_delivery_history_requires_the_bound_owner(self):
+        history = reverse("pixel_post_history")
+        empty = self.client.get(history)
+        self.assertContains(empty, "No Pixel Post notifications yet.")
+        self.assertIn("no-store", empty.headers["Cache-Control"])
+
+        visitor = Client()
+        self.assertRedirects(visitor.get(history), f'{reverse("login")}?next={history}')
+        for account in (self.users.create_user("viewer"), self.users.create_superuser("other-admin")):
+            with self.subTest(account=account.username):
+                visitor.force_login(account)
+                self.assertEqual(visitor.get(history).status_code, 403)
+                self.assertNotContains(visitor.get(reverse("albums")), f'href="{history}"')
 
     def test_publish_queues_each_opted_in_channel_only_once_and_runs_locally(self):
         both = self.subscribe("both", email="both@example.invalid", phone="+12025550123")

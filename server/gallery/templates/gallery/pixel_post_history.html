@@ -1,0 +1,33 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Pixel Post delivery history · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'albums' %}">← Albums</a>
+  <h1>Pixel Post delivery history</h1>
+  <p class="album-meta">
+    {% if live_sms_enabled %}Live texts are enabled for verified numbers. Email runs in preview.
+    {% else %}Live sending is paused. New notifications run in preview.{% endif %}
+  </p>
+  {% if jobs %}
+    <ul class="delivery-history" role="list">
+      {% for job in jobs %}
+        <li class="post-card delivery-entry">
+          <div class="delivery-heading">
+            <h2><a href="{% url 'album' job.album_id %}">{{ job.album.title }}</a></h2>
+            <span class="delivery-status" data-status="{{ job.status }}">{{ job.status_label }}</span>
+          </div>
+          <p>{{ job.get_channel_display }}{% if job.channel != 'sms' %} · {{ job.viewer.get_username }}{% endif %} · {% if job.live_sms %}Live{% else %}Preview{% endif %}</p>
+          <p>Queued <time datetime="{{ job.queued_at|date:'c' }}">{{ job.queued_at|date:'M j, Y, H:i T' }}</time></p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>No Pixel Post notifications yet.</p>
+  {% endif %}
+  {% if jobs.has_other_pages %}
+    <nav class="library-pages" aria-label="Delivery history pages">
+      {% if jobs.has_previous %}<a href="?page={{ jobs.previous_page_number }}">Newer notifications</a>{% endif %}
+      <span>Page {{ jobs.number }} of {{ jobs.paginator.num_pages }}</span>
+      {% if jobs.has_next %}<a href="?page={{ jobs.next_page_number }}">Older notifications</a>{% endif %}
+    </nav>
+  {% endif %}
+{% endblock %}

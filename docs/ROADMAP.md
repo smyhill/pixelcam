@@ -14,7 +14,7 @@ Link each burst in the album's heart-rate chart to its photos. Label simulated r
 
 Give the owner a separate album-level control for sharing the chart and CSV. Make the choice visible at publication, preserve each existing published album's current access, and test both the chart and direct CSV URL with a viewer account.
 
-## 3. Pixel Post delivery history
+## 3. Pixel Post delivery history (implemented)
 
 Add one owner page for recent review alerts and viewer notifications. Show the album, channel, and status, including dry-run results and uncertain delivery. Any retry should follow the existing eligibility rules so it cannot replay a send that may already have been accepted. Use the dry-run worker to verify the page and its access controls.
 
