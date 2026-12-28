@@ -62,3 +62,13 @@ class HostedGalleryTests(TestCase):
         self.assertTrue(response.cookies["sessionid"]["secure"])
         self.assertTrue(response.cookies["sessionid"]["httponly"])
         self.assertFalse(get_user_model().objects.get(username="fixture-viewer").is_staff)
+
+    @override_settings(ALLOWED_HOSTS=["pixelcam-preview.onrender.com"])
+    def test_invites_use_the_custom_domain_from_the_render_hostname(self):
+        owner = get_user_model().objects.create_superuser("fixture-owner")
+        render_browser = Client(HTTP_HOST="pixelcam-preview.onrender.com", HTTP_X_FORWARDED_PROTO="https")
+        render_browser.force_login(owner)
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk, INVITE_BASE_URL="https://pixelcam.myhill.net"):
+            response = render_browser.post(reverse("invite_viewer"))
+        self.assertContains(response, 'value="https://pixelcam.myhill.net/join/#')
+        self.assertNotContains(response, "pixelcam-preview.onrender.com/join/")

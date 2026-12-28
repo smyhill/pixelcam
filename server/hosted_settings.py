@@ -24,6 +24,7 @@ if origin.scheme != "https" or not origin.hostname or any(
     (origin.path, origin.query, origin.fragment, origin.username, origin.password),
 ):
     raise ImproperlyConfigured("PUBLIC_BASE_URL must be an HTTPS origin.")
+INVITE_BASE_URL = PUBLIC_BASE_URL
 
 
 def _env_list(name):

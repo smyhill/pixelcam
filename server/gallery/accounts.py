@@ -3,6 +3,7 @@ from hashlib import sha256
 import re
 from secrets import token_urlsafe
 
+from django.conf import settings
 from django.contrib.auth import login
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import UserCreationForm
@@ -37,7 +38,10 @@ def invite_viewer(request):
             token_digest=invite_digest(token), expires_at=timezone.now() + timedelta(days=7),
         )
         # URL fragments stay out of HTTP requests and access logs.
-        invite_url = request.build_absolute_uri(reverse("join_gallery")) + "#" + token
+        join_path = reverse("join_gallery")
+        join_url = (settings.INVITE_BASE_URL + join_path if settings.INVITE_BASE_URL
+                    else request.build_absolute_uri(join_path))
+        invite_url = f"{join_url}#{token}"
     return render(request, "gallery/invite.html", {"invite_url": invite_url})
 
 

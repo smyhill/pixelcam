@@ -20,6 +20,7 @@ except ValueError as error:
 DEBUG = False
 ALLOWED_HOSTS = ["127.0.0.1", "localhost", "[::1]"]
 PUBLIC_BASE_URL = os.environ.get("PUBLIC_BASE_URL", "http://127.0.0.1:8000")
+INVITE_BASE_URL = None
 ROOT_URLCONF = "urls"
 INSTALLED_APPS = [
     "admin_config.OwnerAdminConfig",
