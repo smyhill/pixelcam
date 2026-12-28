@@ -22,7 +22,7 @@ In the Render service’s **Environment** settings, add `PIXELCAM_OWNER_USER_ID`
 
 ## Add the domain
 
-1. Under the service’s **Settings → Custom Domains**, add `pixelcam.myhill.net`. Copy the CNAME target Render gives you.
+1. The Blueprint adds `pixelcam.myhill.net`. Under the service’s **Settings → Custom Domains**, copy the CNAME target Render gives you.
 2. In Porkbun’s DNS records for `myhill.net`, add a CNAME with host `pixelcam` and that exact target. Only edit the record for the PixelCam subdomain. [Porkbun DNS instructions](https://kb.porkbun.com/article/231-how-to-add-dns-records-on-porkbun)
 3. Return to Render, verify the domain, and wait for its TLS certificate. Open `https://pixelcam.myhill.net/` on your phone, sign in as the owner, and test an invite with a fixture account. Use the custom domain when creating family invites. [Render custom domains](https://render.com/docs/custom-domains)
 

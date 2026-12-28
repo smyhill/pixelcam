@@ -166,4 +166,4 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Render deployed `a826060` as a single web service at `https://pixelcam.onrender.com` with a 30 GB disk mounted at `/var/data`. The first migration completed and the Pixel Post dry-run worker started.
 - Verified the live HTTPS health check, the sign-in redirect, the secure CSRF cookie, HSTS, and rejection of a device request without a credential.
-- Created the hosted `simon` owner account with sign-in disabled until Simon sets a password. Saved the owner binding in Render. Added `pixelcam.myhill.net` to the Render service. Render requires a Porkbun CNAME from `pixelcam` to `pixelcam.onrender.com` before it can issue the certificate.
+- Created the hosted `simon` account, saved the owner binding in Render, and confirmed Simon set his password. Added the Porkbun CNAME from `pixelcam` to `pixelcam.onrender.com` and confirmed it on authoritative and public DNS. `render.yaml` now declares the custom domain so Blueprint syncs preserve it.

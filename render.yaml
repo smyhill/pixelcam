@@ -9,6 +9,8 @@ services:
     buildCommand: pip install -r server/requirements-hosted.txt && python server/manage.py collectstatic --noinput
     startCommand: ./start.sh
     healthCheckPath: /healthz
+    domains:
+      - pixelcam.myhill.net
     disk:
       name: pixelcam-data
       mountPath: /var/data
