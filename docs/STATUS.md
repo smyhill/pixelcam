@@ -363,3 +363,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The owner can list active viewers and cancel unexpired unused links under **Menu → Manage viewers**. Revoking a viewer disables their account, clears their active sessions, and cancels pending Pixel Post jobs that have not started a live send. Existing notification history stays available.
 - Passed 66 gallery and device API tests and five hosted settings tests. Verified owner-only and CSRF-protected controls, preservation of unrelated sessions and used invites, and denial of sign-in, gallery, media, and ZIP access after revocation. A phone-sized WebKit test verified both management actions and failed signup with a canceled link.
 - Deployed `7de765d` to Render and verified migration `0014`. A rolled-back hosted fixture verified owner-only controls, active-session revocation, pending-job cancellation, and denial of signup using a canceled link. Public HTTPS checks confirmed the management and synthetic draft routes require sign-in. Automatic SMS remained off.
+
+## Published Pixel Post SMS test
+
+- Simon confirmed receipt of the owner review text and access to its draft link. A separate, approved test viewer opted in using the same confirmed number. Verified that an authenticated viewer could open the published synthetic album but could not open the private draft.
+- Sent one published-album SMS through Textbelt with automatic sending paused. Textbelt accepted it and the carrier reported delivery. The remaining balance was 1,698 credits.
+- Deactivated the test viewer and cleared the test delivery number after the send. The synthetic published album remains available to signed-in accounts to verify the received link.
