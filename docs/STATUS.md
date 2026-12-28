@@ -256,6 +256,7 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Passed 44 gallery and device API tests, including the owner and CSRF gates, restored originals and telemetry, a failed integrity check, and preservation of an existing restore destination.
 - Restored a synthetic archive into a new Mac data directory and started a fresh Django process against it. Both accounts could sign in with their original passwords. The viewer could open the published photo but could not access the draft, the hidden photo, or the telemetry.
 - Deployed the backup page in `b2d03fb`. Verified owner access, signed-out and viewer restrictions, and CSRF enforcement over HTTPS on `pixelcam.myhill.net`. The live check did not export production data.
+- Completed a separate production backup drill. Streamed the archive to the Mac over verified Render SSH, checked its size and checksum, and restored it into a new ignored local directory. Decoded all originals, parsed telemetry, and checked owner and viewer permissions on a disposable copy of the restored database. Revoked the temporary SSH key after transfer.
 
 ## Heart-rate sensitivity replay report
 
