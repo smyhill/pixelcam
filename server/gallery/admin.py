@@ -8,6 +8,7 @@ from .outbox import set_album_publication, verify_delivery_phone
 @admin.register(Album)
 class AlbumAdmin(admin.ModelAdmin):
     list_display = ("title", "id", "imported_at", "published")
+    exclude = ("walk_note",)
     readonly_fields = ("id", "imported_at", "duration_ms", "ready", "share_telemetry_chart", "share_telemetry_csv")
 
     def save_model(self, request, obj, form, change):

@@ -11,6 +11,7 @@ DEFAULT_ALBUM_TITLE = "Untitled session"
 class Album(models.Model):
     id = models.UUIDField(primary_key=True, editable=False)
     title = models.CharField(max_length=120, default=DEFAULT_ALBUM_TITLE)
+    walk_note = models.TextField(max_length=1000, blank=True, default="", db_default="")
     duration_ms = models.PositiveIntegerField()
     imported_at = models.DateTimeField(auto_now_add=True)
     published = models.BooleanField(default=False)

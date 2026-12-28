@@ -30,6 +30,10 @@ Suggest editable names from the capture day and time in the journal time zone. L
 
 Rank visible photos by sharpness and exposure when the owner asks for a suggestion. Open the candidate in the swipe viewer and let the owner approve it explicitly.
 
+## 7. Walk notes (implemented)
+
+Let the owner add, edit, or clear a short note while reviewing a draft. Signed-in viewers see the saved note on the album page after publication.
+
 ## Validation when the dependencies arrive
 
 - **Polar H10.** Start with the short bench check. Once signal quality is established, collect a supervised walk, annotate observable activities, and use the local replay report to compare missed or extra bursts before adjusting the camera's sensitivity.

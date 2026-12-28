@@ -28,6 +28,26 @@
       </details>
     {% endif %}
   </div>
+  {% if walk_note or walk_note_form %}
+    <section class="walk-note" id="walk-note" aria-labelledby="walk-note-title">
+      <h2 id="walk-note-title">Walk note</h2>
+      {% if walk_note %}<p class="walk-note-text">{{ walk_note }}</p>{% endif %}
+      {% if walk_note_form %}
+        <details{% if walk_note_form.errors %} open{% endif %}>
+          <summary>{% if walk_note %}Edit note{% else %}Add a note{% endif %}</summary>
+          <form method="post" action="{% url 'album' album.pk %}#walk-note">
+            {% csrf_token %}
+            {{ walk_note_form.non_field_errors }}
+            {{ walk_note_form.walk_note.errors }}
+            {{ walk_note_form.walk_note.label_tag }}
+            {{ walk_note_form.walk_note }}
+            <p id="walk-note-help">Signed-in viewers can read this after you publish. Clear the note to remove it.</p>
+            <button class="primary" type="submit" name="action" value="save_walk_note">Save note</button>
+          </form>
+        </details>
+      {% endif %}
+    </section>
+  {% endif %}
   {% if title_form %}
     <div class="album-review">
       {% if is_pixelcam_owner %}

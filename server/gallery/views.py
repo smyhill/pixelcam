@@ -25,7 +25,7 @@ from .album_download import build_album_zip
 from .backup import GalleryExport
 from .capture_dates import journal_time, suggested_walk_title
 from .cover_suggestions import suggest_cover
-from .forms import AlbumTitleForm
+from .forms import AlbumTitleForm, AlbumWalkNoteForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
 from .permissions import is_owner
@@ -191,17 +191,31 @@ def album(request, album_id):
         .prefetch_related(album_photos),
         pk=album_id,
     )
-    title_form = None
+    owner = is_owner(request.user)
+    title_form = AlbumTitleForm(instance=album) if request.user.is_staff else None
+    walk_note_form = AlbumWalkNoteForm(instance=album) if owner and not album.published else None
     if request.method == "POST":
-        if not request.user.is_staff:
-            raise PermissionDenied
-        title_form = AlbumTitleForm(request.POST)
-        if title_form.is_valid():
-            album.title = title_form.cleaned_data["title"]
-            album.save(update_fields=["title"])
-            return redirect("album", album_id=album.pk)
-    elif request.user.is_staff:
-        title_form = AlbumTitleForm(instance=album)
+        if request.POST.get("action") == "save_walk_note":
+            if not owner:
+                raise PermissionDenied
+            if walk_note_form is None:
+                return HttpResponseBadRequest("Return the album to draft to edit its walk note.")
+            walk_note_form = AlbumWalkNoteForm(request.POST, instance=album)
+            if walk_note_form.is_valid():
+                updated = Album.objects.filter(pk=album.pk, ready=True, published=False).update(
+                    walk_note=walk_note_form.cleaned_data["walk_note"],
+                )
+                if not updated:
+                    return HttpResponseBadRequest("Return the album to draft to edit its walk note.")
+                return redirect(reverse("album", args=[album.pk]) + "#walk-note")
+        else:
+            if not request.user.is_staff:
+                raise PermissionDenied
+            title_form = AlbumTitleForm(request.POST)
+            if title_form.is_valid():
+                album.title = title_form.cleaned_data["title"]
+                album.save(update_fields=["title"])
+                return redirect("album", album_id=album.pk)
     telemetry = None
     has_telemetry = hasattr(album, "telemetry")
     show_telemetry_chart = has_telemetry and (request.user.is_staff or album.share_telemetry_chart)
@@ -225,7 +239,9 @@ def album(request, album_id):
         **photos_context,
         "cover_suggestion_requested": cover_requested,
         "cover_suggestion": suggest_cover(album.photos.all()) if cover_requested else None,
-        "title_form": title_form, "telemetry": telemetry, "has_telemetry": has_telemetry,
+        "title_form": title_form, "walk_note_form": walk_note_form,
+        "walk_note": album.walk_note if album.published or owner else "",
+        "telemetry": telemetry, "has_telemetry": has_telemetry,
         "suggested_title": suggested_walk_title(album.capture_time) if review_draft else None,
         "show_telemetry_chart": show_telemetry_chart, "can_download_telemetry": can_download_telemetry,
         "open_photo_review": open_photo_review and not album.published,

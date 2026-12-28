@@ -120,13 +120,20 @@ p { line-height: 1.55; }
 .rename-album summary { color: var(--accent); cursor: pointer; }
 .rename-album form { margin-top: .75rem; }
 .rename-album button { margin-top: .65rem; }
-.telemetry-card {
+.walk-note, .telemetry-card {
   margin-bottom: 1.5rem;
   padding: clamp(.85rem, 3vw, 1.25rem);
   background: var(--surface);
   border: 1px solid var(--edge);
   border-radius: .85rem;
 }
+.walk-note h2 { font-size: 1.3rem; }
+.walk-note-text { max-width: 65ch; margin: .55rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.walk-note details { margin-top: .65rem; }
+.walk-note summary { color: var(--accent); cursor: pointer; }
+.walk-note form { max-width: 36rem; margin-top: .75rem; }
+.walk-note textarea { display: block; resize: vertical; }
+#walk-note-help { color: var(--muted); font-size: .9rem; }
 .telemetry-heading, .telemetry-caption {
   display: flex;
   align-items: baseline;
@@ -391,7 +398,7 @@ body:has(.photo-viewer[open]) { overflow: hidden; }
 .photo-viewer-error { color: #ffc4b2; margin: 0; padding: .4rem 1rem; text-align: center; }
 .login-card { max-width: 26rem; margin: 1rem auto; padding: clamp(1rem, 5vw, 2rem); }
 label { display: block; font-weight: 650; margin-bottom: .3rem; }
-input:not([type="hidden"]):not([type="checkbox"]) {
+input:not([type="hidden"]):not([type="checkbox"]), textarea {
   width: 100%;
   padding: .65rem;
   border: 1px solid #8a958b;

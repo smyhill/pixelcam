@@ -13,6 +13,13 @@ class AlbumTitleForm(forms.ModelForm):
         widgets = {"title": forms.TextInput(attrs={"placeholder": "Saturday evening walk"})}
 
 
+class AlbumWalkNoteForm(forms.ModelForm):
+    class Meta:
+        model = Album
+        fields = ("walk_note",)
+        widgets = {"walk_note": forms.Textarea(attrs={"rows": 4, "aria-describedby": "walk-note-help"})}
+
+
 class DeliveryPreferencesForm(forms.Form):
     email_enabled = forms.BooleanField(label="Email", required=False)
     email = forms.EmailField(label="Email address", required=False, max_length=254,
