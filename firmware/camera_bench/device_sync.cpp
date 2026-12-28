@@ -8,6 +8,7 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <SD_MMC.h>
+#include <StreamString.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <esp_netif_sntp.h>
@@ -260,7 +261,12 @@ void advanceAutomaticSync(bool transferred) {
 class SyncTransport {
  public:
   explicit SyncTransport(bool simulateDrop)
-      : dropTelemetry_(simulateDrop), dropPhoto_(simulateDrop) {}
+      : dropTelemetry_(simulateDrop), dropPhoto_(simulateDrop) {
+    client_.setCACert(kSyncCertificate);
+    client_.setHandshakeTimeout(kHttpTimeoutMs / 1000);
+    http_.setConnectTimeout(kHttpTimeoutMs);
+    http_.setTimeout(kHttpTimeoutMs);
+  }
 
   bool request(const char *method, const String &path, const String &contentType,
                uint8_t *data, size_t size, const char *expectedStatus,
@@ -272,42 +278,58 @@ class SyncTransport {
                       attempt + 1, kRequestAttempts);
         delay(backoff + esp_random() % 150);
       }
+      if (!homeWiFiConnected()) {
+        client_.stop();
+      }
       if (!connectNetwork()) {
         continue;
       }
-      WiFiClientSecure client;
-      client.setCACert(kSyncCertificate);
-      client.setHandshakeTimeout(kHttpTimeoutMs / 1000);
-      HTTPClient http;
-      http.setConnectTimeout(kHttpTimeoutMs);
-      http.setTimeout(kHttpTimeoutMs);
-      http.setReuse(false);
-      if (!http.begin(client, String(kSyncOrigin) + path)) {
+      http_.setReuse(true);
+      if (!http_.begin(client_, String(kSyncOrigin) + path)) {
         return false;
       }
-      http.addHeader("Authorization", String("Bearer ") + kSyncToken);
-      http.addHeader("Content-Type", contentType);
+      http_.addHeader("Authorization", String("Bearer ") + kSyncToken);
+      http_.addHeader("Content-Type", contentType);
       if (digest) {
-        http.addHeader("X-Content-SHA256", digest);
+        http_.addHeader("X-Content-SHA256", digest);
       }
-      const int status = http.sendRequest(method, data, size);
+      if (http_.connected()) {
+        Serial.println("SYNC reusing HTTPS connection");
+      }
+      const uint32_t started = millis();
+      int status = http_.sendRequest(method, data, size);
       const bool rejected = rejection && (status == 404 || status == 409);
-      String response;
+      StreamString response;
       if (status == 200 || status == 201 || rejected) {
-        response = http.getString();
+        // Reuse only after HTTPClient has consumed the whole response body.
+        const int received = http_.writeToStream(&response);
+        if (received < 0) {
+          status = received;
+        }
+      } else {
+        http_.setReuse(false);
       }
-      http.end();
+      http_.end();
       Serial.printf("SYNC %s %s HTTP %d\n", method, path.c_str(), status);
+      if (status < 0) {
+        Serial.printf("SYNC transport %s after %" PRIu32 " ms (Wi-Fi connected=%s, RSSI=%ld dBm)\n",
+                      HTTPClient::errorToString(status).c_str(), millis() - started,
+                      WiFi.isConnected() ? "yes" : "no", static_cast<long>(WiFi.RSSI()));
+        client_.stop();
+        continue;
+      }
       if (rejected) {
-        if (deserializeJson(*rejection, response)) {
+        if (deserializeJson(*rejection, static_cast<const String &>(response))) {
           rejection->clear();
+          client_.stop();
           continue;
         }
         return false;
       }
       if (status == 200 || status == 201) {
         JsonDocument result;
-        if (deserializeJson(result, response)) {
+        if (deserializeJson(result, static_cast<const String &>(response))) {
+          client_.stop();
           continue;  // The acknowledgement may have been cut short.
         }
         if (result["status"] != expectedStatus) {
@@ -318,12 +340,13 @@ class SyncTransport {
         }
         // The server accepted this upload. Deliberately discard the acknowledgement
         // and turn off only this station, so the next attempt must reconnect and retry.
+        client_.stop();
         if (!WiFi.mode(WIFI_OFF) || WiFi.getMode() != WIFI_OFF) {
           Serial.println("SYNC TEST could not disconnect the Freenove");
           return false;
         }
         Serial.printf("SYNC TEST Wi-Fi dropped after %s %s\n", method, path.c_str());
-      } else if (status >= 0 && status < 500 && status != 408 && status != 429) {
+      } else if (status < 500 && status != 408 && status != 429) {
         return false;
       }
     }
@@ -345,6 +368,8 @@ class SyncTransport {
 
   bool dropTelemetry_;
   bool dropPhoto_;
+  WiFiClientSecure client_;
+  HTTPClient http_;
 };
 
 bool postJson(SyncTransport &transport, const String &path, const JsonDocument &doc,
@@ -572,14 +597,17 @@ bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
   }
 
   WiFi.persistent(false);
-  SyncTransport transport(simulateDrop);
-  uint64_t inferredStartMs = 0;
   const String pending = folder + "/sync.pending";
   const String receipt = folder + "/sync.done";
   const bool resume = !simulateDrop && (validSyncMarker(pending, sessionId) || validSyncMarker(receipt, sessionId));
-  const bool transferred = resolveCaptureTime(folder, manifest, inferredStartMs) &&
-                           saveSyncMarker(pending, sessionId) &&
-                           transferSession(transport, folder, sessionId, manifest, inferredStartMs, resume);
+  bool transferred;
+  {
+    SyncTransport transport(simulateDrop);
+    uint64_t inferredStartMs = 0;
+    transferred = resolveCaptureTime(folder, manifest, inferredStartMs) &&
+                  saveSyncMarker(pending, sessionId) &&
+                  transferSession(transport, folder, sessionId, manifest, inferredStartMs, resume);
+  }
   WiFi.mode(WIFI_OFF);
   if (!transferred) {
     return false;
