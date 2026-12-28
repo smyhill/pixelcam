@@ -12,7 +12,7 @@ services:
     disk:
       name: pixelcam-data
       mountPath: /var/data
-      sizeGB: 10
+      sizeGB: 20
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.16"
