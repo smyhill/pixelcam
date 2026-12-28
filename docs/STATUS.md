@@ -155,3 +155,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The local worker polls SQLite every two seconds. Jobs use 30-second claims and up to three attempts, with two- and four-second backoffs for temporary read failures. Payloads are built outside the database transaction, and stale claims cannot record a second completion or overwrite cancellation.
 - On a private copy of the gallery, published an album, terminated the worker after its first claim, and started a replacement. The replacement retried an injected transient MMS failure and recovered the interrupted job once its claim expired. Both jobs completed once. All 27 automated tests passed.
 - Applied the worker migration, restarted the local gallery, and registered the worker with launchd for the current Mac login. Verified that launchd restarted the worker after it stopped. Its local configuration and logs are ignored by Git. No real messages were sent.
+
+## Render hosting preparation
+
+- Added HTTPS settings, private media checks, hosted login throttling, and a Render Blueprint with one web service and a 10 GB disk. Django's deployment check reported no errors. The reviewed warnings cover account-based throttling and HSTS scope.
+- Validated the Blueprint against Render's schema. In a loopback simulation of Render's HTTPS proxy, Gunicorn accepted synthetic device uploads, anonymous image requests required sign-in, and the sibling worker completed two dry runs. Restarted against an independent SQLite and JPEG restore and verified the original access rules. Stopping the worker stopped the web process and caused the supervisor to exit with a failure.
+- The first live deploy needs Simon's Render account and approval of the plan. The owner and `pixelcam.myhill.net` DNS setup are in [the hosting guide](HOSTING.md).

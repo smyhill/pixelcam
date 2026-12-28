@@ -1,0 +1,34 @@
+# Host PixelCam on Render
+
+## Deploy the gallery
+
+1. Sign in to Render, connect GitHub, and open the [PixelCam Blueprint](https://render.com/deploy?repo=https%3A%2F%2Fgithub.com%2Fsmyhill%2Fpixelcam). Use `main` and leave the Blueprint path as `render.yaml`.
+2. Review the plan and apply it. The Blueprint specifies one 512 MB web service and a 10 GB persistent disk mounted at `/var/data`. The base estimate is $9.50/month on the Hobby workspace before tax, usage overages, or extra domains. Use the price shown in your account when approving it. [Render pricing](https://render.com/pricing?sid=c8919435-01b4-4b9a-a23e-c8b898222d45)
+3. Wait for the service to show **Live**. Visit its `onrender.com` address and check that the sign-in page loads and `/healthz` returns `ok`. The first deploy starts with an empty database. Pixel Post uses dry runs.
+
+Render generates the Django secret. The build installs pinned dependencies and collects static files. Startup initializes SQLite WAL mode and applies migrations on the persistent disk before running Gunicorn and the dry-run worker together. Source pushes and deployment approvals are separate so a push to `main` can be reviewed before a deployment restarts the service. [Render persistent disks](https://render.com/docs/disks) · [Render deploys](https://render.com/docs/deploys)
+
+## Create the owner account
+
+Open the service’s **Shell** tab in Render and run these from the service root. Enter your password at the prompt and keep it private.
+
+```sh
+umask 077
+python server/manage.py createsuperuser --username simon
+python server/manage.py shell --verbosity 0 -c 'from django.contrib.auth import get_user_model; print(get_user_model().objects.get(username="simon").pk)'
+```
+
+In the Render service’s **Environment** settings, add `PIXELCAM_OWNER_USER_ID` with the number printed by the second command. Save and deploy the environment change. This binds publishing, invitations, the outbox, and Django admin to that account. [Render Shell](https://render.com/docs/ssh)
+
+## Add the domain
+
+1. Under the service’s **Settings → Custom Domains**, add `pixelcam.myhill.net`. Copy the CNAME target Render gives you.
+2. In Porkbun’s DNS records for `myhill.net`, add a CNAME with host `pixelcam` and that exact target. Only edit the record for the PixelCam subdomain. [Porkbun DNS instructions](https://kb.porkbun.com/article/231-how-to-add-dns-records-on-porkbun)
+3. Return to Render, verify the domain, and wait for its TLS certificate. Open `https://pixelcam.myhill.net/` on your phone, sign in as the owner, and test an invite with a fixture account. Use the custom domain when creating family invites. [Render custom domains](https://render.com/docs/custom-domains)
+
+## Verify and maintain the service
+
+- Verify an anonymous visitor is asked to sign in. A fixture viewer should see published albums and their media after sign-in. Owner drafts and controls should be unavailable to that viewer.
+- Verify ingest first with synthetic photos over HTTPS and a separate device credential. Once the custom domain is verified, configure the Freenove for it using an approved CA chain and test before relying on it on a walk. Keep credentials and data exports in private storage outside Git.
+- Before importing private media, make a separate backup and exercise a restore. Use the SQLite online backup API for `gallery.sqlite3`, then copy the associated `photos/` and `telemetry/` directories to the same private export. Restore to a separate data directory, start a service against that copy, and verify sign-in and image access before any live restore. Keep the hosted Django secret in Render so sessions and identity checks remain consistent.
+- Run `python server/manage.py check --deploy` in the hosted environment. HSTS is scoped to the gallery hostname. Login throttling uses account names so shared reverse-proxy addresses do not lock out unrelated accounts.

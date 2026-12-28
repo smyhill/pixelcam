@@ -61,6 +61,10 @@ Start the dry-run worker with `./tools/gallery run_pixel_post_worker`. Use `--on
 
 Use **Invite a viewer** to create a one-use link that expires after seven days. The invitee can create an account and choose email, MMS, both, or neither. They can change their choices under **Delivery preferences**. Destinations are saved locally for future verification. An invite generated on the local gallery works on this Mac. Use the hosted gallery to invite viewers from other devices.
 
+## Hosted gallery
+
+See the [Render setup](docs/HOSTING.md) for deployment, the owner account, and the `pixelcam.myhill.net` DNS record.
+
 ## Local device sync
 
 The gallery stays on loopback. A separate HTTPS listener serves the device API on the Mac's LAN address. Use the same 2.4 GHz compatible network for the Freenove and the Mac. The Freenove joins Wi-Fi only when asked to sync and verifies the development server certificate and hostname. Never copy the server's private key to the board.
