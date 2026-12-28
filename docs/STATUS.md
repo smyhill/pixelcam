@@ -382,3 +382,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Verification rejects numbers that changed since the owner loaded the page, numbers without viewer consent, and numbers already verified on another account. Verification does not send a message or create an outbox job.
 - Passed 68 gallery and device API tests and five hosted settings tests. At phone width, verified all three display states, the owner-only verification action, and preservation of existing verification. The automated test confirmed that the next publication queues an eligible viewer text.
 - Deployed `6ea1f97` to Render. Verified the live stylesheet and sign-in gate over HTTPS. A rolled-back hosted fixture confirmed that only the owner can verify a consenting viewer and that verification queues no text. Existing admin verification remained valid, and automatic SMS remained on.
+
+## Automatic published-album SMS delivery
+
+- Published a one-image synthetic album through the normal publication path with automatic SMS enabled. The test queue was limited to the authorized verified, opted-in viewer. The automatic worker submitted it on its first attempt, and Textbelt reported carrier delivery.
+- Confirmed the album link requires sign-in over HTTPS. The synthetic JPEG stays in private hosted storage. The album has no telemetry.
