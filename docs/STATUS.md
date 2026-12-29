@@ -409,7 +409,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Pixel Post can send individual emails through Resend after the sender is verified and automatic email is enabled. Deliveries require a viewer to opt in and the owner to confirm the address in Manage viewers. Each email has a private album link, an unsubscribe link, and a resized cover when available. Existing outbox previews stay in preview.
 - Passed 78 gallery and device API tests and five hosted settings tests. Verified email selection, the automatic switch, provider response handling, repeat-send prevention, and unsubscribe with synthetic payloads and a mocked provider.
 - Deployed `806705b` to Render and verified migration `0016`, the HTTPS health and sign-in pages, and production settings with automatic email off, zero live email jobs, and live SMS enabled.
-- Verify `post.myhill.net` and configure a restricted Resend key before the authorized inbox test. Automatic email defaults to off. The test command checks configuration by default and requires an explicit send flag to submit a synthetic email. See [sender setup](HOSTING.md#verify-the-pixel-post-email-sender).
+- Added the DKIM TXT and two sending CNAMEs in Porkbun and verified all three against the four authoritative nameservers. Simon confirmed that Resend verified `post.myhill.net` and saved the sending key in Render.
+- Render applied the sender configuration. A production preflight confirmed automatic email was off, and Resend accepted one authorized sender test with a synthetic inline image and a gallery sign-in link. Inbox confirmation is pending. See [sender setup](HOSTING.md#verify-the-pixel-post-email-sender).
 
 ## Upload diagnostics
 
