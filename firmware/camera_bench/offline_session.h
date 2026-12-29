@@ -34,7 +34,7 @@ CaptureClock &deviceCaptureClock();
 class OfflineSession {
  public:
   bool recover();
-  bool start(bool autoSync = false);
+  bool start(bool autoSync = false, bool testWalk = false);
   bool end();
   bool active() const { return id_[0] != '\0'; }
   bool autoSyncRequested() const { return autoSync_; }
@@ -59,4 +59,5 @@ class OfflineSession {
   size_t telemetryBytes_ = 0;
   bool faulted_ = false;
   bool autoSync_ = false;
+  bool testWalk_ = false;
 };

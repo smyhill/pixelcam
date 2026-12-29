@@ -316,7 +316,7 @@ void simulateHeartRate(const String &input) {
   }
 }
 
-bool startSession(bool usePolar, bool autoSync, bool bench = false) {
+bool startSession(bool usePolar, bool autoSync, bool bench = false, bool testWalk = false) {
   if (usePolar && !polarTargetConfigured()) {
     Serial.println("ERROR configure the Polar H10 sensor ID with p before starting a live session");
     return false;
@@ -326,7 +326,7 @@ bool startSession(bool usePolar, bool autoSync, bool bench = false) {
     return false;
   }
   pauseAutomaticSync();
-  if (!session.start(autoSync)) {
+  if (!session.start(autoSync, testWalk)) {
     Serial.println("ERROR could not start the on-card session");
     return false;
   }
@@ -620,7 +620,7 @@ void printStatus() {
   session.printStatus();
   Serial.printf("POLAR configured=%s receiver=%s\n", polarTargetConfigured() ? "yes" : "no",
                 polarReceiverBusy() ? "running" : "idle");
-  Serial.println("Commands: s local bench, a auto-sync bench, r Polar walk, v 20-second Polar bench, z arm button simulation, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y manual sync, u unmount, ? status");
+  Serial.println("Commands: s local bench, a auto-sync bench, x private test walk, r Polar walk, v 20-second Polar bench, z arm button simulation, p Polar ID, e end, c capture, b burst, h synthetic HR, t telemetry, y manual sync, u unmount, ? status");
 }
 }  // namespace
 
@@ -701,6 +701,9 @@ void loop() {
       break;
     case 'a':
       startSession(false, true);
+      break;
+    case 'x':
+      startSession(false, true, false, true);
       break;
     case 'r':
       startSession(true, true);

@@ -80,7 +80,7 @@ bool appendTimestamp(File &file, size_t &written, const char *field, uint64_t un
 
 bool writeManifest(const char *directory, const char *id, const char *status,
                    const SessionTiming *timing, bool complete, unsigned long photoCount,
-                   unsigned long telemetryCount = 0, bool autoSync = false) {
+                   unsigned long telemetryCount = 0, bool autoSync = false, bool testWalk = false) {
   char temporary[kSessionPathSize];
   char destination[kSessionPathSize];
   snprintf(temporary, sizeof(temporary), "%s/manifest.tmp", directory);
@@ -115,7 +115,11 @@ bool writeManifest(const char *directory, const char *id, const char *status,
     }
   }
   if (complete) {
-    if (autoSync && !append(file, written, ",\"auto_sync\":true")) {
+    // Older firmware must not pick up a private test walk for automatic sync.
+    if (autoSync && !testWalk && !append(file, written, ",\"auto_sync\":true")) {
+      return false;
+    }
+    if (testWalk && !append(file, written, ",\"test_walk\":true")) {
       return false;
     }
     if (!append(file, written, ",\"expected_photo_count\":%lu,\"expected_photo_ids\":[",
@@ -216,7 +220,7 @@ bool OfflineSession::recover() {
   return true;
 }
 
-bool OfflineSession::start(bool autoSync) {
+bool OfflineSession::start(bool autoSync, bool testWalk) {
   if (active()) {
     return false;
   }
@@ -243,7 +247,11 @@ bool OfflineSession::start(bool autoSync) {
   telemetryBytes_ = 0;
   faulted_ = false;
   autoSync_ = autoSync;
+  testWalk_ = testWalk;
   Serial.printf("SESSION started %s\n", id_);
+  if (testWalk_) {
+    Serial.println("SESSION private test walk; notifications disabled");
+  }
   return true;
 }
 
@@ -265,7 +273,7 @@ bool OfflineSession::end() {
   }
   const char *status = faulted_ ? "interrupted" : "complete";
   if (!writeManifest(directory, id_, status, &timing, !faulted_, photoCount_,
-                     telemetryCount_, autoSync_)) {
+                     telemetryCount_, autoSync_, testWalk_)) {
     return false;
   }
   Serial.printf("SESSION %s %s photos=%lu\n", status, id_, photoCount_);

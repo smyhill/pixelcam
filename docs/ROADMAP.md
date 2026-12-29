@@ -38,6 +38,10 @@ Let the owner add, edit, or clear a short note while reviewing a draft. Signed-i
 
 Show the last upload stage that advanced, the last retry reason, and whether the server is waiting for the next attempt. The Freenove includes its latest retry with the next request it can deliver. Sync remains compatible with older firmware, and a disconnected device can only report its retry after it reaches the server again.
 
+## 9. Private test walks (implemented)
+
+Let the owner run the same capture and sync pipeline with a session marked as a private test on microSD. The device requires confirmation from the server before sending files. The album remains owner-only after completion and never queues Pixel Post.
+
 ## Validation when the dependencies arrive
 
 - **Polar H10.** Start with the short bench check. Once signal quality is established, collect a supervised walk, annotate observable activities, and use the local replay report to compare missed or extra bursts before adjusting the camera's sensitivity.

@@ -69,6 +69,23 @@ class GalleryImportTests(TestCase):
         self.assertEqual(photo.album.title, "Bench test")
         self.assertEqual(photo.file_path.read_bytes(), self.image.read_bytes())
 
+    def test_card_import_preserves_private_test_mode(self):
+        owner = get_user_model().objects.create_superuser("owner")
+        self.manifest["test_walk"] = True
+        self.write_manifest()
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk, PIXELCAM_TEXTBELT_KEY="mock-key",
+                           PIXELCAM_OWNER_REVIEW_PHONE="+12025550124"):
+            self.assertIn("Imported", self.import_fixture())
+            self.assertIn("Already imported", self.import_fixture())
+            self.assertFalse(PixelPostDryRun.objects.exists())
+        album = Album.objects.get()
+        self.assertTrue(album.test_walk)
+        self.assertEqual(album.title, "Test walk")
+        self.manifest.pop("test_walk")
+        self.write_manifest()
+        with self.assertRaisesMessage(CommandError, "already has different metadata"):
+            self.import_fixture()
+
     def test_card_import_recovers_capture_time_from_saved_clock_resolution(self):
         started = datetime(2026, 11, 21, 22, 15, tzinfo=utc.utc)
         (self.source / "capture-time.json").write_text(json.dumps({

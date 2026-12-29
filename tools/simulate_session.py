@@ -23,11 +23,14 @@ class RejectRedirects(HTTPRedirectHandler):
         return None
 
 
-def send(opener, url, token, payload, content_type, expected_status):
+def send(opener, url, token, payload, content_type, expected_status, *, retry=None):
+    headers = {"Authorization": f"Bearer {token}", "Content-Type": content_type}
+    if retry is not None:
+        headers["X-PixelCam-Retry"] = retry
     request = Request(
         url,
         data=payload,
-        headers={"Authorization": f"Bearer {token}", "Content-Type": content_type},
+        headers=headers,
         method="POST",
     )
     try:
@@ -70,15 +73,15 @@ def multipart(metadata, photo):
     return header + photo + tail, f"multipart/form-data; boundary={boundary}"
 
 
-def simulate(base_url, token, ca_file=None):
+def simulate(base_url, token, ca_file=None, *, test_walk=False):
     opener = build_opener(
         RejectRedirects(), HTTPSHandler(context=ssl.create_default_context(cafile=ca_file))
     )
 
-    def post_json(path, body, status):
+    def post_json(path, body, status, *, retry=None):
         return send(
             opener, base_url + path, token, json.dumps(body).encode(),
-            "application/json", status,
+            "application/json", status, retry=retry,
         )
 
     def upload_photo(photo, status):
@@ -91,15 +94,14 @@ def simulate(base_url, token, ca_file=None):
     event_id = str(uuid4())
     photo_ids = [str(uuid4()) for _ in range(3)]
     started = datetime.now(timezone.utc)
-    post_json(
-        "/api/v1/sessions/",
-        {
-            "session_id": session_id,
-            "started_at": started.isoformat(),
-            "firmware_version": "simulator",
-        },
-        201,
-    )
+    registration = {
+        "session_id": session_id, "started_at": started.isoformat(), "firmware_version": "simulator",
+    }
+    if test_walk:
+        registration["test_walk"] = True
+    confirmation = post_json("/api/v1/sessions/", registration, 201)
+    if test_walk and confirmation.get("test_walk") is not True:
+        raise ValueError("Server did not confirm private test mode. No photos uploaded.")
     photos = []
     for index, photo_id in enumerate(photo_ids):
         jpeg = generated_jpeg(index)
@@ -127,10 +129,12 @@ def simulate(base_url, token, ca_file=None):
         "expected_photo_count": len(photo_ids),
         "telemetry_expected": False,
     }
+    if test_walk:
+        manifest["test_walk"] = True
     print(f"Synthetic session {session_id}", flush=True)
     upload_photo(photos[0], 201)
     upload_photo(photos[0], 200)
-    post_json(complete_path, manifest, 409)
+    post_json(complete_path, manifest, 409, retry=f"{session_id}:photo:-5" if test_walk else None)
     for photo in photos[1:]:
         upload_photo(photo, 201)
     post_json(complete_path, manifest, 200)
@@ -142,6 +146,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--ca-file", help="Trust the development API certificate for this run.")
+    parser.add_argument("--test-walk", action="store_true", help="Use private test mode and report a simulated retry.")
     args = parser.parse_args()
     url = urlsplit(args.base_url)
     if (
@@ -154,7 +159,7 @@ def main():
     if not token:
         parser.error("Set PIXELCAM_DEVICE_TOKEN")
     try:
-        session_id = simulate(args.base_url.rstrip("/"), token, args.ca_file)
+        session_id = simulate(args.base_url.rstrip("/"), token, args.ca_file, test_walk=args.test_walk)
     except (URLError, OSError, ValueError) as error:
         print(f"Simulation failed: {error}", file=sys.stderr)
         return 1

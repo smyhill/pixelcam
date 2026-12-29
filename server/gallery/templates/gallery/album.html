@@ -8,7 +8,7 @@
       <div class="album-heading">
         <h1>{{ album.title }}</h1>
         {% if title_form %}
-          <span class="draft">{% if album.published %}Published{% else %}Draft{% endif %}</span>
+          <span class="draft">{% if album.test_walk %}Private test{% elif album.published %}Published{% else %}Draft{% endif %}</span>
         {% endif %}
       </div>
       <p class="album-meta"><span id="album-photo-count">{% include "gallery/album_photo_count.html" %}</span> · {{ album.duration_seconds|floatformat:1 }} seconds · {% include 'gallery/album_date.html' %}</p>
@@ -41,7 +41,7 @@
             {{ walk_note_form.walk_note.errors }}
             {{ walk_note_form.walk_note.label_tag }}
             {{ walk_note_form.walk_note }}
-            <p id="walk-note-help">Signed-in viewers can read this after you publish. Clear the note to remove it.</p>
+            <p id="walk-note-help">{% if album.test_walk %}Only you can read this note.{% else %}Signed-in viewers can read this after you publish.{% endif %} Clear the note to remove it.</p>
             <button class="primary" type="submit" name="action" value="save_walk_note">Save note</button>
           </form>
         </details>
@@ -50,7 +50,9 @@
   {% endif %}
   {% if title_form %}
     <div class="album-review">
-      {% if is_pixelcam_owner %}
+      {% if album.test_walk %}
+        <p class="album-meta">This test walk stays private. Pixel Post is disabled for this album.</p>
+      {% elif is_pixelcam_owner %}
         <form class="publication-form" method="post" action="{% url 'album_publication' album.pk %}">
           {% csrf_token %}
           {% if album.published %}
@@ -86,7 +88,7 @@
           </form>
         {% endif %}
       </details>
-      <a href="{% url 'pixel_post' album.pk %}">Preview Pixel Post</a>
+      {% if not album.test_walk %}<a href="{% url 'pixel_post' album.pk %}">Preview Pixel Post</a>{% endif %}
     </div>
   {% endif %}
   {% if can_change_visibility and visible_photo_count %}

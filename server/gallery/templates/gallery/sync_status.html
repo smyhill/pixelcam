@@ -45,7 +45,7 @@
               <span class="sync-badge">Waiting to resume</span>
             {% endif %}
           {% endif %}
-          <p>{{ transfer.device.name }} · {{ transfer.photo_count }} photo{{ transfer.photo_count|pluralize }} received</p>
+          <p>{% if transfer.album.test_walk %}Private test · {% endif %}{{ transfer.device.name }} · {{ transfer.photo_count }} photo{{ transfer.photo_count|pluralize }} received</p>
           <p>
             {% if transfer.started_at %}
               Walk started <time datetime="{{ transfer.started_at|date:'c' }}">{{ transfer.started_at|date:'M j, Y, H:i:s T' }}</time>

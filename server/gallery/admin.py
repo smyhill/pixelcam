@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 
 from .models import Album, DeliveryPreferences
 from .outbox import set_album_publication, verify_delivery_phone
+from .permissions import is_owner
 
 
 @admin.register(Album)
@@ -18,7 +19,11 @@ class AlbumAdmin(admin.ModelAdmin):
             set_album_publication(obj.pk, obj.published)
 
     def get_queryset(self, request):
-        return super().get_queryset(request).filter(ready=True)
+        albums = super().get_queryset(request).filter(ready=True)
+        return albums if is_owner(request.user) else albums.filter(test_walk=False)
+
+    def get_readonly_fields(self, request, obj=None):
+        return (*self.readonly_fields, "published") if obj and obj.test_walk else self.readonly_fields
 
     def has_add_permission(self, request):
         return False

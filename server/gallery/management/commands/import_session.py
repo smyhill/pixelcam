@@ -14,7 +14,7 @@ from django.utils.dateparse import parse_datetime
 from PIL import Image
 
 from gallery.capture_dates import suggested_walk_title
-from gallery.models import Album, Photo
+from gallery.models import Album, Photo, TEST_WALK_TITLE
 from gallery.outbox import queue_owner_review
 from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
 
@@ -117,7 +117,7 @@ def install_album(album, photos, staging):
         if existing is not None:
             stored = set(existing.photos.values_list(*PHOTO_FIELDS))
             expected = {tuple(getattr(photo, field) for field in PHOTO_FIELDS) for photo in photos}
-            if existing.duration_ms != album.duration_ms or stored != expected:
+            if (existing.duration_ms, existing.test_walk) != (album.duration_ms, album.test_walk) or stored != expected:
                 raise ValueError("An album with this ID already has different metadata")
         if target.exists():
             validate_private_files(target, photos)
@@ -141,6 +141,9 @@ def import_session(directory, *, title=None):
         raise ValueError("Expected a completed schema-version 1 session")
     if manifest.get("telemetry_expected") is not False:
         raise ValueError("This importer supports sessions without telemetry")
+    test_walk = manifest.get("test_walk", False)
+    if type(test_walk) is not bool:
+        raise ValueError("Invalid test walk flag")
     values = manifest["expected_photo_ids"]
     if not isinstance(values, list):
         raise ValueError("expected_photo_ids must be an array")
@@ -156,6 +159,7 @@ def import_session(directory, *, title=None):
     album = Album(
         id=file_id(manifest["session_id"]),
         duration_ms=integer(manifest["duration_ms"], "duration_ms"),
+        test_walk=test_walk,
     )
     if title is not None:
         album.title = Album._meta.get_field("title").clean(title.strip(), album)
@@ -166,7 +170,7 @@ def import_session(directory, *, title=None):
         photos = [stage_photo(source, staging, album, photo_id, started) for photo_id in photo_ids]
         if title is None:
             captured = started or min((stamp for photo in photos if (stamp := photo.captured_at)), default=None)
-            album.title = suggested_walk_title(captured) or album.title
+            album.title = TEST_WALK_TITLE if test_walk else suggested_walk_title(captured) or album.title
         created = install_album(album, photos, staging)
     return album.pk, count, created
 

@@ -6,6 +6,7 @@ from django.utils.dateparse import parse_datetime
 
 PHOTO_TRIGGERS = {"manual": "Manual capture", "hr": "Heart-rate burst", "synthetic_hr": "Simulated heart-rate burst"}
 DEFAULT_ALBUM_TITLE = "Untitled session"
+TEST_WALK_TITLE = "Test walk"
 
 
 class Album(models.Model):
@@ -15,6 +16,7 @@ class Album(models.Model):
     duration_ms = models.PositiveIntegerField()
     imported_at = models.DateTimeField(auto_now_add=True)
     published = models.BooleanField(default=False)
+    test_walk = models.BooleanField(default=False, db_default=False, editable=False)
     share_telemetry_chart = models.BooleanField(default=False)
     share_telemetry_csv = models.BooleanField(default=False)
     ready = models.BooleanField(default=True)
@@ -23,6 +25,9 @@ class Album(models.Model):
 
     class Meta:
         ordering = ["-imported_at", "id"]
+        constraints = [models.CheckConstraint(
+            condition=models.Q(test_walk=False) | models.Q(published=False), name="test_walk_stays_private",
+        )]
 
     def __str__(self):
         return self.title

@@ -415,3 +415,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - Owner Sync Status shows the most recent stage to make progress and the last reported retry stage, reason, and time. Duplicate requests preserve the progress timestamp. The Freenove reports retry information on its next ordinary upload request without adding requests during healthy uploads.
 - Passed 79 gallery and device API tests, including simulated dropped photo acknowledgement, resumed progress, and a repeated completion. The provisioned ESP32-S3 firmware compiled. Physical validation of the updated firmware is still pending.
+
+## Private test walks
+
+- The firmware's `x` serial control marks a test session on microSD and syncs it through the normal upload endpoints. The Freenove requires the server to acknowledge the private test flag before sending files, including when it resumes an upload. The owner-only test albums stay private and queue no Pixel Post jobs. The microSD importer preserves the flag.
+- Passed 81 gallery and device API tests and five hosted settings tests. Simulated uploads covered photo and telemetry retries, test registration and completion, private media access, and zero email or SMS jobs with both channels enabled in the test. Built the provisioned ESP32-S3 firmware. The build has not been flashed to the board.

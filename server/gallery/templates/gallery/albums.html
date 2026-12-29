@@ -20,7 +20,7 @@
                 {% endif %}
                 <a class="review-queue-details" href="{% url 'album' draft.pk %}">
                   <h3>{{ draft.title }}</h3>
-                  <p>{{ visible_count }} visible · {{ draft.hidden_photo_count }} hidden</p>
+                  <p>{% if draft.test_walk %}Private test · {% endif %}{{ visible_count }} visible · {{ draft.hidden_photo_count }} hidden</p>
                   <span class="review-queue-arrow" aria-hidden="true">→</span>
                 </a>
               </li>

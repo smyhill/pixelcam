@@ -238,7 +238,7 @@ String nextQueuedSession(const String &after) {
     }
     JsonDocument manifest;
     if (!readJson(folder + "/manifest.json", manifest) || manifest["status"] != "complete" ||
-        manifest["session_id"] != id || manifest["auto_sync"] != true) {
+        manifest["session_id"] != id || (manifest["auto_sync"] != true && manifest["test_walk"] != true)) {
       continue;
     }
     if (first.isEmpty() || id < first) {
@@ -278,7 +278,7 @@ class SyncTransport {
 
   bool request(const char *stage, const char *method, const String &path, const String &contentType,
                uint8_t *data, size_t size, const char *expectedStatus,
-               const char *digest = nullptr, JsonDocument *rejection = nullptr) {
+               const char *digest = nullptr, JsonDocument *rejection = nullptr, bool requireTestWalk = false) {
     for (uint8_t attempt = 0; attempt < kRequestAttempts; ++attempt) {
       if (attempt) {
         const uint32_t backoff = kInitialBackoffMs << (attempt - 1);
@@ -353,6 +353,10 @@ class SyncTransport {
         if (result["status"] != expectedStatus) {
           return false;
         }
+        if (requireTestWalk && (!result["test_walk"].is<bool>() || !result["test_walk"].as<bool>())) {
+          Serial.println("SYNC server did not confirm private test mode; files remain on microSD");
+          return false;
+        }
         acknowledgeRetry();
         if (!consumeTestDrop(path)) {
           return true;
@@ -406,13 +410,13 @@ class SyncTransport {
 };
 
 bool postJson(SyncTransport &transport, const String &path, const JsonDocument &doc,
-              const char *expectedStatus, JsonDocument *rejection = nullptr) {
+              const char *expectedStatus, JsonDocument *rejection = nullptr, bool requireTestWalk = false) {
   String payload;
   serializeJson(doc, payload);
   const char *stage = strcmp(expectedStatus, "registered") == 0 ? "registration" : "completion";
   return transport.request(stage, "POST", path, "application/json",
                            reinterpret_cast<uint8_t *>(payload.begin()),
-                           payload.length(), expectedStatus, nullptr, rejection);
+                           payload.length(), expectedStatus, nullptr, rejection, requireTestWalk);
 }
 
 bool sha256Hex(const uint8_t *data, size_t size, char (&digest)[65]) {
@@ -586,6 +590,18 @@ bool transferSession(SyncTransport &transport, const String &folder, const char 
   }
   const String sessionPath = String("/api/v1/sessions/") + id;
   const String completePath = sessionPath + "/complete/";
+  const bool testWalk = manifest["test_walk"] == true;
+  JsonDocument registration;
+  registration["session_id"] = id;
+  registration["started_at"] = manifest["started_at"];
+  registration["firmware_version"] = "bench-sync-v1";
+  if (testWalk) {
+    // Reconfirm privacy on every attempt, including resume, before sending any files.
+    registration["test_walk"] = true;
+    if (!postJson(transport, "/api/v1/sessions/", registration, "registered", nullptr, true)) {
+      return false;
+    }
+  }
   if (resume) {
     // Completion is idempotent and checks every expected file against server storage.
     // Try it first so a lost acknowledgement cannot force a second full upload.
@@ -598,11 +614,7 @@ bool transferSession(SyncTransport &transport, const String &folder, const char 
       return resumeSession(transport, folder, sessionPath, manifest, inferredStartMs, telemetry, rejection);
     }
   }
-  JsonDocument registration;
-  registration["session_id"] = id;
-  registration["started_at"] = manifest["started_at"];
-  registration["firmware_version"] = "bench-sync-v1";
-  if (!postJson(transport, "/api/v1/sessions/", registration, "registered") ||
+  if ((!testWalk && !postJson(transport, "/api/v1/sessions/", registration, "registered")) ||
       !uploadTelemetry(transport, sessionPath, telemetry)) {
     return false;
   }
@@ -624,6 +636,7 @@ bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
   JsonDocument manifest;
   if (!readJson(folder + "/manifest.json", manifest) || manifest["status"] != "complete" ||
       manifest["session_id"] != sessionId ||
+      (!manifest["test_walk"].isNull() && !manifest["test_walk"].is<bool>()) ||
       !manifest["expected_photo_ids"].is<JsonArray>() ||
       manifest["expected_photo_ids"].size() != manifest["expected_photo_count"].as<size_t>()) {
     Serial.println("ERROR sync requires a completed on-card manifest");

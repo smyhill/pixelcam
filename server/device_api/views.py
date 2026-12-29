@@ -21,7 +21,7 @@ from django.views.decorators.csrf import csrf_exempt
 from PIL import Image
 
 from gallery.capture_dates import suggested_walk_title
-from gallery.models import Album, DEFAULT_ALBUM_TITLE, Photo, SessionTelemetry
+from gallery.models import Album, DEFAULT_ALBUM_TITLE, Photo, SessionTelemetry, TEST_WALK_TITLE
 from gallery.outbox import queue_owner_review
 from gallery.storage import MAX_JPEG_BYTES, jpeg_dimensions, sync_directory
 from gallery.telemetry import MAX_TELEMETRY_BYTES, MAX_TELEMETRY_ROWS, parse_telemetry
@@ -187,26 +187,33 @@ def register_session(request, device):
     session_id = uuid_field(body["session_id"])
     started_at = timestamp(body["started_at"])
     firmware = body["firmware_version"]
-    if not isinstance(firmware, str) or not 1 <= len(firmware) <= 64:
+    test_walk = body.get("test_walk", False)
+    if not isinstance(firmware, str) or not 1 <= len(firmware) <= 64 or type(test_walk) is not bool:
         raise ValueError
+    reply = {"status": "registered", "session_id": str(session_id)}
+    if test_walk:
+        reply["test_walk"] = True
     with transaction.atomic():
-        transfer = Transfer.objects.filter(pk=session_id).first()
+        transfer = Transfer.objects.select_related("album").filter(pk=session_id).first()
         if transfer is not None:
             if transfer.device_id != device.pk:
                 raise ApiError("session_not_found", 404)
-            if (transfer.started_at, transfer.firmware_version) != (started_at, firmware):
+            if (transfer.started_at, transfer.firmware_version, transfer.album.test_walk) != (
+                started_at, firmware, test_walk,
+            ):
                 raise ApiError("session_conflict", 409)
             transfer.record_activity()
-            return {"status": "registered", "session_id": str(session_id)}, 200
+            return reply, 200
         if Album.objects.filter(pk=session_id).exists():
             raise ApiError("session_conflict", 409)
-        album = Album.objects.create(id=session_id, duration_ms=0, ready=False)
+        album = Album.objects.create(id=session_id, duration_ms=0, ready=False, test_walk=test_walk,
+                                     title=TEST_WALK_TITLE if test_walk else DEFAULT_ALBUM_TITLE)
         accepted_at = timezone.now()
         Transfer.objects.create(
             album=album, device=device, started_at=started_at, firmware_version=firmware,
             last_activity_at=accepted_at, last_progress_at=accepted_at, progress_stage=Transfer.Stage.REGISTRATION,
         )
-    return {"status": "registered", "session_id": str(session_id)}, 201
+    return reply, 201
 
 
 def validated_metadata(body):
@@ -364,7 +371,8 @@ def complete_session(request, device, session_id):
     if len(ids) != len(values) or len(ids) != integer(body["expected_photo_count"]):
         raise ValueError
     telemetry_expected = body["telemetry_expected"]
-    if type(telemetry_expected) is not bool:
+    test_walk = body.get("test_walk", False)
+    if type(telemetry_expected) is not bool or type(test_walk) is not bool:
         raise ValueError
     manifest = {
         "ended_at": ended_at.isoformat() if ended_at else None,
@@ -373,6 +381,8 @@ def complete_session(request, device, session_id):
         "expected_photo_count": len(ids),
         "telemetry_expected": telemetry_expected,
     }
+    if test_walk:
+        manifest["test_walk"] = True
     if telemetry_expected:
         metadata = body["heart_rate_telemetry"]
         digest = metadata["sha256"]
@@ -382,6 +392,8 @@ def complete_session(request, device, session_id):
         manifest["heart_rate_telemetry"] = {"sha256": digest, "row_count": count}
     with transaction.atomic():
         transfer = owned_transfer(device, session_id)
+        if transfer.album.test_walk != test_walk:
+            raise ApiError("test_walk_conflict", 409)
         if transfer.completion is not None and transfer.completion != manifest:
             raise ApiError("manifest_conflict", 409)
         if ended_at and transfer.started_at and ended_at < transfer.started_at:
@@ -416,8 +428,8 @@ def complete_session(request, device, session_id):
             transfer.save(update_fields=["completion"])
             transfer.album.duration_ms = duration
             transfer.album.ready = True
-            if any(photo.device_metadata["trigger_source"] == "synthetic_hr"
-                   for photo in photos.values()):
+            if not test_walk and any(photo.device_metadata["trigger_source"] == "synthetic_hr"
+                                     for photo in photos.values()):
                 transfer.album.title = "Simulated heart-rate test"
             elif transfer.album.title == DEFAULT_ALBUM_TITLE:
                 captured = transfer.started_at or min(

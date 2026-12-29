@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from secrets import token_urlsafe
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.contrib.auth import get_user_model
@@ -16,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from gallery.models import Album, Photo, PixelPostDryRun, SessionTelemetry
+from gallery.models import Album, DeliveryPreferences, Photo, PixelPostDryRun, SessionTelemetry
 from gallery.outbox import process_next_job
 from gallery.telemetry import COLUMNS
 
@@ -309,6 +310,70 @@ class DeviceApiTests(TestCase):
         self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 409)
         self.assertEqual(self.upload().status_code, 200)
         self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+
+    def test_test_walk_sync_keeps_media_private_and_queues_no_notifications(self):
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        viewer = users.create_user("viewer")
+        other_staff = users.create_superuser("other-admin")
+        now = timezone.now()
+        DeliveryPreferences.objects.create(
+            user=viewer, email="test@example.invalid", email_verified_at=now, phone="+12025550123",
+            phone_consented_at=now, phone_verified_at=now,
+        )
+        registration_path = "/api/v1/sessions/"
+        registration = {**self.registration, "test_walk": True}
+        telemetry = (",".join(COLUMNS) + "\n10,simulated,sample,,75,yes,,0,1,0\n").encode()
+        digest = sha256(telemetry).hexdigest()
+        manifest = {**self.manifest, "test_walk": True, "telemetry_expected": True,
+                    "heart_rate_telemetry": {"row_count": 1, "sha256": digest}}
+        album_url = reverse("album", args=[self.session_id])
+        media_url = reverse("photo", args=[self.photo_id])
+        telemetry_url = reverse("telemetry", args=[self.session_id])
+        publication = reverse("album_publication", args=[self.session_id])
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk, PIXELCAM_TEXTBELT_KEY="mock-key",
+                           PIXELCAM_OWNER_REVIEW_PHONE="+12025550124", PIXELCAM_EMAIL_ENABLED=True,
+                           PIXELCAM_RESEND_API_KEY="mock-key", PIXELCAM_EMAIL_FROM="pixelcam@example.invalid"):
+            self.assertEqual(self.post_json(registration_path, {**registration, "test_walk": 1}).status_code, 400)
+            for result in (201, 200):
+                response = self.post_json(registration_path, registration)
+                self.assertEqual(response.status_code, result)
+                self.assertIs(response.json()["test_walk"], True)
+            self.assertEqual(self.register().json()["error"], "session_conflict")
+            self.assertEqual(self.upload().status_code, 201)
+            self.assertEqual(self.upload().status_code, 200)
+            response = self.client.put(f"/api/v1/sessions/{self.session_id}/telemetry/", telemetry,
+                                       secure=True, content_type="text/csv", headers={
+                                           "Authorization": f"Bearer {self.owner_token}", "X-Content-SHA256": digest,
+                                       })
+            self.assertEqual(response.status_code, 201)
+            self.assertEqual(self.post_json(self.complete_path, self.manifest).json()["error"], "test_walk_conflict")
+            for _ in range(2):
+                self.assertEqual(self.post_json(self.complete_path, manifest).status_code, 200)
+            album = Album.objects.get(pk=self.session_id)
+            self.assertTrue(album.test_walk)
+            self.assertFalse(album.published)
+            self.assertEqual(album.title, "Test walk")
+            self.assertEqual(album.photos.get().file_path.read_bytes(), self.jpeg)
+            self.assertEqual(album.telemetry.file_path.read_bytes(), telemetry)
+
+            for user in (viewer, other_staff):
+                self.client.force_login(user)
+                for url in (album_url, media_url, telemetry_url):
+                    self.assertEqual(self.client.get(url).status_code, 404)
+            self.client.force_login(owner)
+            page = self.client.get(album_url)
+            self.assertContains(page, "Private test")
+            self.assertNotContains(page, "Publish album")
+            self.assertEqual(self.client.post(publication, {"action": "publish"}).status_code, 400)
+            self.assertContains(self.client.get(reverse("sync_status")), "Private test")
+            self.assertFalse(PixelPostDryRun.objects.exists())
+            with patch("gallery.outbox.send_text") as text, patch("gallery.outbox.send_email") as email:
+                self.assertFalse(process_next_job("https://pixelcam.example.test", include_live_sms=True,
+                                                  include_live_email=True))
+                text.assert_not_called()
+                email.assert_not_called()
 
     def test_completed_session_queues_one_private_owner_review_text(self):
         users = get_user_model().objects

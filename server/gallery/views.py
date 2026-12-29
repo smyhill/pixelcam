@@ -5,7 +5,7 @@ import sqlite3
 
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Count, Prefetch, Q
@@ -41,6 +41,8 @@ def health(request):
 
 def visible_albums(user):
     albums = Album.objects.filter(ready=True)
+    if not is_owner(user):
+        albums = albums.filter(test_walk=False)
     return albums if user.is_staff else albums.filter(published=True)
 
 
@@ -242,7 +244,7 @@ def album(request, album_id):
         "title_form": title_form, "walk_note_form": walk_note_form,
         "walk_note": album.walk_note if album.published or owner else "",
         "telemetry": telemetry, "has_telemetry": has_telemetry,
-        "suggested_title": suggested_walk_title(album.capture_time) if review_draft else None,
+        "suggested_title": suggested_walk_title(album.capture_time) if review_draft and not album.test_walk else None,
         "show_telemetry_chart": show_telemetry_chart, "can_download_telemetry": can_download_telemetry,
         "open_photo_review": open_photo_review and not album.published,
         "open_photo_id": open_photo_id, "share_url": share_url if album.published else None,
@@ -266,6 +268,8 @@ def album_publication(request, album_id):
         set_album_publication(album_id, published, telemetry_sharing=telemetry_sharing)
     except Album.DoesNotExist as error:
         raise Http404 from error
+    except ValidationError as error:
+        return HttpResponseBadRequest(error.messages[0])
     return redirect("album", album_id=album_id)
 
 

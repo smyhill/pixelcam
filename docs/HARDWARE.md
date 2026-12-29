@@ -25,3 +25,9 @@ Use a charged USB power bank on the bench. Power the Freenove through its USB pr
 With the card on the Mac, make sure previous `power-bank.running` and `power-bank.done` files have been archived before creating a new empty `pixelcam/power-bank.arm` file on the card. Eject the card, put it in the unpowered board, and connect the power bank. The firmware consumes the marker on boot, takes a photo, leaves the RGB LED off through a 10-second smoke-test interval, and takes a second photo. It logs both filenames and their completion times in milliseconds since boot.
 
 Green means the firmware completed the test and unmounted the card. Red indicates failure. If the RGB LED never shows a completion color, allow 30 seconds from power-on before disconnecting and checking the card. Always disconnect the bank before removing the card. A `power-bank.done` log with two decodable images and at least 10,000 ms between checkpoints confirms the board stayed operational through the smoke test. A `.running` log indicates the test began and finalization did not complete. The earlier five-minute run is recorded in STATUS.md.
+
+## Private test walk
+
+Use the current firmware and a provisioned gallery to make a short test without notifying anyone. Over USB serial, send `x` to start a private test walk, `c` to take one photo, then `e` to end. You can also send simulated heart-rate samples during the test. The card keeps the session, and the Freenove automatically tries to sync it over the configured Wi-Fi.
+
+The Freenove waits for the server to acknowledge private test mode before uploading files. The result appears as **Private test** in the owner's gallery and in **Sync status**. Test walks stay private and queue no email or text. Sync status shows the retry details after the Freenove reaches the server again.

@@ -37,6 +37,8 @@ def cancel_pending_jobs(jobs):
 
 
 def queue_owner_review(album):
+    if album.test_walk:
+        return
     owner = get_user_model().objects.filter(pk=settings.PIXELCAM_OWNER_USER_ID).first()
     if owner is not None and is_owner(owner):
         album.pixel_post_dry_runs.get_or_create(
@@ -48,6 +50,8 @@ def queue_owner_review(album):
 @transaction.atomic
 def set_album_publication(album_id, published, *, telemetry_sharing=None):
     album = Album.objects.select_for_update().get(pk=album_id, ready=True)
+    if published and album.test_walk:
+        raise ValidationError("Test walks stay private.")
     if album.published == published:
         return
     album.published = published
@@ -136,7 +140,7 @@ def _can_send_email(preference):
 
 
 def _eligible(job):
-    if not job.album.ready:
+    if not job.album.ready or job.album.test_walk:
         return False
     if job.channel == PixelPostDryRun.Channel.REVIEW_SMS:
         return not job.album.published and is_owner(job.viewer) and (
