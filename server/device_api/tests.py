@@ -61,10 +61,13 @@ class DeviceApiTests(TestCase):
         Device.objects.create(id=identifier, name=name, token_digest=sha256(token.encode()).hexdigest())
         return token
 
-    def post_json(self, path, data, token=None, secure=True):
+    def post_json(self, path, data, token=None, secure=True, retry=None):
+        headers = {"Authorization": f"Bearer {token or self.owner_token}"}
+        if retry is not None:
+            headers["X-PixelCam-Retry"] = retry
         return self.client.post(
             path, data, content_type="application/json", secure=secure,
-            headers={"Authorization": f"Bearer {token or self.owner_token}"},
+            headers=headers,
         )
 
     def register(self, token=None, secure=True):
@@ -248,6 +251,51 @@ class DeviceApiTests(TestCase):
 
             self.client.force_login(owner)
             self.assertContains(self.client.get(home), f'href="{status_url}"')
+
+    def test_sync_diagnostics_show_retry_and_progress_without_changing_idempotency(self):
+        owner = get_user_model().objects.create_superuser("owner")
+        self.client.force_login(owner)
+        path = reverse("sync_status")
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            registration = self.post_json("/api/v1/sessions/", self.registration,
+                                          retry=f"{self.session_id}:registration:503")
+            self.assertEqual(registration.status_code, 201)
+            transfer = Transfer.objects.get(pk=self.session_id)
+            self.assertEqual(transfer.progress_stage, Transfer.Stage.REGISTRATION)
+            self.assertEqual(transfer.retry_code, 503)
+            self.assertLessEqual(transfer.last_retry_at, transfer.last_progress_at)
+
+            photo_retry = f"{self.session_id}:photo:-5"
+            self.assertEqual(self.post_json(self.complete_path, self.manifest, retry=photo_retry,
+                                            token=self.other_token).status_code, 404)
+            self.assertEqual(self.post_json(self.complete_path, self.manifest,
+                                            retry=f"{self.session_id}:photo:999").status_code, 409)
+            transfer.refresh_from_db()
+            self.assertEqual(transfer.retry_code, 503)
+
+            self.assertEqual(self.post_json(self.complete_path, self.manifest, retry=photo_retry).status_code, 409)
+            waiting = self.client.get(path)
+            self.assertContains(waiting, "Waiting to retry")
+            self.assertContains(waiting, "Last progress · Session registration")
+            self.assertContains(waiting, "Last retry · Photo upload · Connection dropped")
+
+            self.assertEqual(self.upload().status_code, 201)
+            transfer.refresh_from_db()
+            progress = transfer.last_progress_at
+            self.assertEqual(transfer.progress_stage, Transfer.Stage.PHOTO)
+            self.assertEqual(self.upload().status_code, 200)
+            transfer.refresh_from_db()
+            self.assertEqual(transfer.last_progress_at, progress)
+            self.assertContains(self.client.get(path), "Last progress · Photo upload")
+            self.assertNotContains(self.client.get(path), "Waiting to retry")
+
+            self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+            self.assertEqual(self.post_json(self.complete_path, self.manifest,
+                                            retry=f"{self.session_id}:completion:-11").status_code, 200)
+            done = self.client.get(path)
+            self.assertContains(done, ">Complete</span>")
+            self.assertContains(done, "Last retry · Finalizing walk · Response timed out")
 
     def test_corrupt_upload_and_missing_file_on_retry(self):
         self.assertEqual(self.register().status_code, 201)

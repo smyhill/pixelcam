@@ -1,6 +1,6 @@
 # PixelCam feature roadmap
 
-The next software work can use simulated walks and test accounts while the Polar H10 and live Textbelt delivery are pending.
+The next software work can use simulated walks and test accounts while the Polar H10 and Resend sender verification are pending.
 
 ## 1. Faster draft review (implemented)
 
@@ -34,7 +34,11 @@ Rank visible photos by sharpness and exposure when the owner asks for a suggesti
 
 Let the owner add, edit, or clear a short note while reviewing a draft. Signed-in viewers see the saved note on the album page after publication.
 
+## 8. Upload diagnostics (implemented)
+
+Show the last upload stage that advanced, the last retry reason, and whether the server is waiting for the next attempt. The Freenove includes its latest retry with the next request it can deliver. Sync remains compatible with older firmware, and a disconnected device can only report its retry after it reaches the server again.
+
 ## Validation when the dependencies arrive
 
 - **Polar H10.** Start with the short bench check. Once signal quality is established, collect a supervised walk, annotate observable activities, and use the local replay report to compare missed or extra bursts before adjusting the camera's sensitivity.
-- **Textbelt.** After URL approval, verify one owner text to a private draft followed by one published-album text to a verified, opted-in test viewer. Check receipt and sign-in on the phone.
+- **Pixel Post email.** Verify `post.myhill.net` in Resend, then check one authorized synthetic email in the owner inbox before enabling automatic email.

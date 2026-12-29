@@ -37,7 +37,9 @@
             <span class="sync-badge sync-complete">Complete</span>
           {% else %}
             <h3>{{ transfer.album.title }}</h3>
-            {% if transfer.last_upload_at >= recent_upload_cutoff %}
+            {% if transfer.last_retry_at and transfer.last_retry_at > transfer.last_upload_at %}
+              <span class="sync-badge">Waiting to retry</span>
+            {% elif transfer.last_upload_at >= recent_upload_cutoff %}
               <span class="sync-badge sync-uploading">Uploading</span>
             {% else %}
               <span class="sync-badge">Waiting to resume</span>
@@ -56,6 +58,12 @@
               {% if transfer.album.ready %}Completed{% else %}Last upload activity{% endif %}
               <time datetime="{{ transfer.last_activity_at|date:'c' }}">{{ transfer.last_activity_at|date:'M j, Y, H:i:s T' }}</time>
             </p>
+          {% endif %}
+          {% if transfer.last_progress_at and not transfer.album.ready %}
+            <p>Last progress · {{ transfer.get_progress_stage_display }} · <time datetime="{{ transfer.last_progress_at|date:'c' }}">{{ transfer.last_progress_at|date:'M j, Y, H:i:s T' }}</time></p>
+          {% endif %}
+          {% if transfer.last_retry_at %}
+            <p>Last retry · {{ transfer.get_retry_stage_display }} · {{ transfer.retry_reason }} · <time datetime="{{ transfer.last_retry_at|date:'c' }}">{{ transfer.last_retry_at|date:'M j, Y, H:i:s T' }}</time></p>
           {% endif %}
         </li>
       {% empty %}

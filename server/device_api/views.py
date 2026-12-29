@@ -32,6 +32,7 @@ JSON_LIMIT = 512 * 1024
 UPLOAD_LIMIT = MAX_JPEG_BYTES + 16 * 1024
 TOKEN_PATTERN = re.compile(r"([0-9a-f]{32})\.[A-Za-z0-9_-]{43}\Z")
 DIGEST_PATTERN = re.compile(r"[0-9a-f]{64}\Z")
+RETRY_HEADER = re.compile(r"([0-9a-f-]{36}):([a-z]{1,12}):(-?[0-9]{1,3})\Z")
 
 
 class ApiError(Exception):
@@ -67,6 +68,29 @@ def authenticate(request):
     raise ApiError("unauthorized", 401)
 
 
+def retry_report(request):
+    match = RETRY_HEADER.fullmatch(request.headers.get("X-PixelCam-Retry", ""))
+    if not match:
+        return None
+    session, stage, raw_code = match.groups()
+    code = int(raw_code)
+    if stage not in Transfer.Stage.values or not (
+        -102 <= code <= -100 or -11 <= code <= -1 or code in (408, 429) or 500 <= code <= 599
+    ):
+        return None
+    try:
+        return uuid_field(session), stage, code, timezone.now()
+    except ValueError:
+        return None
+
+
+def record_retry(device, report):
+    session, stage, code, received_at = report
+    return Transfer.objects.filter(pk=session, device=device).filter(
+        Q(last_retry_at__isnull=True) | Q(last_retry_at__lt=received_at),
+    ).update(retry_stage=stage, retry_code=code, last_retry_at=received_at)
+
+
 def endpoint(content_type, limit, *, method="POST"):
     def decorate(view):
         @csrf_exempt
@@ -86,7 +110,12 @@ def endpoint(content_type, limit, *, method="POST"):
                     raise ApiError("content_length_required", 411) from error
                 if not 0 < length <= limit:
                     raise ApiError("request_size_invalid", 413)
+                report = retry_report(request)
+                recorded = report and record_retry(device, report)
                 response, status = view(request, device, *args, **kwargs)
+                if report and not recorded and status == 201:
+                    # A successful registration can create the transfer named in the report.
+                    record_retry(device, report)
             except ApiError as error:
                 response, status = {"error": error.code, **error.details}, error.status
             except RequestDataTooBig:
@@ -172,9 +201,10 @@ def register_session(request, device):
         if Album.objects.filter(pk=session_id).exists():
             raise ApiError("session_conflict", 409)
         album = Album.objects.create(id=session_id, duration_ms=0, ready=False)
+        accepted_at = timezone.now()
         Transfer.objects.create(
             album=album, device=device, started_at=started_at, firmware_version=firmware,
-            last_activity_at=timezone.now(),
+            last_activity_at=accepted_at, last_progress_at=accepted_at, progress_stage=Transfer.Stage.REGISTRATION,
         )
     return {"status": "registered", "session_id": str(session_id)}, 201
 
@@ -285,7 +315,7 @@ def capture(request, device):
             store_file(photo.file_path, raw, digest)
             photo.save(force_insert=True)
             status = 201
-        transfer.record_activity()
+        transfer.record_activity(Transfer.Stage.PHOTO if status == 201 else None)
     return {"status": "stored", "photo_id": str(photo_id)}, status
 
 
@@ -318,7 +348,7 @@ def upload_telemetry(request, device, session_id):
         store_file(telemetry.file_path, raw, digest)
         if created:
             telemetry.save(force_insert=True)
-        transfer.record_activity()
+        transfer.record_activity(Transfer.Stage.TELEMETRY if created else None)
     return {"status": "stored", "row_count": len(readings)}, 201 if created else 200
 
 
@@ -381,9 +411,9 @@ def complete_session(request, device, session_id):
         elif telemetry is not None:
             raise ApiError("telemetry_not_declared", 409)
         if transfer.completion is None:
+            transfer.record_activity(Transfer.Stage.COMPLETION)
             transfer.completion = manifest
-            transfer.last_activity_at = timezone.now()
-            transfer.save(update_fields=["completion", "last_activity_at"])
+            transfer.save(update_fields=["completion"])
             transfer.album.duration_ms = duration
             transfer.album.ready = True
             if any(photo.device_metadata["trigger_source"] == "synthetic_hr"

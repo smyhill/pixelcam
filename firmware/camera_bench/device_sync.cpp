@@ -50,6 +50,14 @@ struct AutomaticSync {
 AutomaticSync automaticSync;
 bool clockSyncAttempted = false;
 
+struct UploadRetry {
+  String session;
+  const char *stage = nullptr;
+  int code = 0;
+};
+
+UploadRetry lastUploadRetry;
+
 bool homeWiFiConnected() {
   return WiFi.getMode() == WIFI_STA && WiFi.isConnected() && WiFi.SSID() == kSyncSsid;
 }
@@ -260,15 +268,15 @@ void advanceAutomaticSync(bool transferred) {
 
 class SyncTransport {
  public:
-  explicit SyncTransport(bool simulateDrop)
-      : dropTelemetry_(simulateDrop), dropPhoto_(simulateDrop) {
+  SyncTransport(const char *sessionId, bool simulateDrop)
+      : sessionId_(sessionId), dropTelemetry_(simulateDrop), dropPhoto_(simulateDrop) {
     client_.setCACert(kSyncCertificate);
     client_.setHandshakeTimeout(kHttpTimeoutMs / 1000);
     http_.setConnectTimeout(kHttpTimeoutMs);
     http_.setTimeout(kHttpTimeoutMs);
   }
 
-  bool request(const char *method, const String &path, const String &contentType,
+  bool request(const char *stage, const char *method, const String &path, const String &contentType,
                uint8_t *data, size_t size, const char *expectedStatus,
                const char *digest = nullptr, JsonDocument *rejection = nullptr) {
     for (uint8_t attempt = 0; attempt < kRequestAttempts; ++attempt) {
@@ -282,16 +290,22 @@ class SyncTransport {
         client_.stop();
       }
       if (!connectNetwork()) {
+        rememberRetry(stage, -100);
         continue;
       }
       http_.setReuse(true);
       if (!http_.begin(client_, String(kSyncOrigin) + path)) {
+        rememberRetry(stage, -1);
         return false;
       }
       http_.addHeader("Authorization", String("Bearer ") + kSyncToken);
       http_.addHeader("Content-Type", contentType);
       if (digest) {
         http_.addHeader("X-Content-SHA256", digest);
+      }
+      if (lastUploadRetry.session == sessionId_) {
+        http_.addHeader("X-PixelCam-Retry", lastUploadRetry.session + ':' + lastUploadRetry.stage + ':' +
+                                               String(lastUploadRetry.code));
       }
       if (http_.connected()) {
         Serial.println("SYNC reusing HTTPS connection");
@@ -312,6 +326,7 @@ class SyncTransport {
       http_.end();
       Serial.printf("SYNC %s %s HTTP %d\n", method, path.c_str(), status);
       if (status < 0) {
+        rememberRetry(stage, status);
         Serial.printf("SYNC transport %s after %" PRIu32 " ms (Wi-Fi connected=%s, RSSI=%ld dBm)\n",
                       HTTPClient::errorToString(status).c_str(), millis() - started,
                       WiFi.isConnected() ? "yes" : "no", static_cast<long>(WiFi.RSSI()));
@@ -320,21 +335,25 @@ class SyncTransport {
       }
       if (rejected) {
         if (deserializeJson(*rejection, static_cast<const String &>(response))) {
+          rememberRetry(stage, -101);
           rejection->clear();
           client_.stop();
           continue;
         }
+        acknowledgeRetry();
         return false;
       }
       if (status == 200 || status == 201) {
         JsonDocument result;
         if (deserializeJson(result, static_cast<const String &>(response))) {
+          rememberRetry(stage, -101);
           client_.stop();
           continue;  // The acknowledgement may have been cut short.
         }
         if (result["status"] != expectedStatus) {
           return false;
         }
+        acknowledgeRetry();
         if (!consumeTestDrop(path)) {
           return true;
         }
@@ -345,15 +364,28 @@ class SyncTransport {
           Serial.println("SYNC TEST could not disconnect the Freenove");
           return false;
         }
+        rememberRetry(stage, -102);
         Serial.printf("SYNC TEST Wi-Fi dropped after %s %s\n", method, path.c_str());
       } else if (status < 500 && status != 408 && status != 429) {
         return false;
+      } else {
+        rememberRetry(stage, status);
       }
     }
     return false;
   }
 
  private:
+  void rememberRetry(const char *stage, int code) {
+    lastUploadRetry = {sessionId_, stage, code};
+  }
+
+  void acknowledgeRetry() {
+    if (lastUploadRetry.session == sessionId_) {
+      lastUploadRetry.session = "";
+    }
+  }
+
   bool consumeTestDrop(const String &path) {
     if (dropTelemetry_ && path.endsWith("/telemetry/")) {
       dropTelemetry_ = false;
@@ -366,6 +398,7 @@ class SyncTransport {
     return false;
   }
 
+  const char *sessionId_;
   bool dropTelemetry_;
   bool dropPhoto_;
   WiFiClientSecure client_;
@@ -376,7 +409,8 @@ bool postJson(SyncTransport &transport, const String &path, const JsonDocument &
               const char *expectedStatus, JsonDocument *rejection = nullptr) {
   String payload;
   serializeJson(doc, payload);
-  return transport.request("POST", path, "application/json",
+  const char *stage = strcmp(expectedStatus, "registered") == 0 ? "registration" : "completion";
+  return transport.request(stage, "POST", path, "application/json",
                            reinterpret_cast<uint8_t *>(payload.begin()),
                            payload.length(), expectedStatus, nullptr, rejection);
 }
@@ -445,7 +479,7 @@ bool uploadPhoto(SyncTransport &transport, const String &folder, const char *id,
   memcpy(body.get() + header.length(), jpeg.get(), jpegSize);
   memcpy(body.get() + header.length() + jpegSize, footer.c_str(), footer.length());
   jpeg.reset();
-  return transport.request("POST", "/api/v1/captures/",
+  return transport.request("photo", "POST", "/api/v1/captures/",
                            String("multipart/form-data; boundary=") + boundary,
                            body.get(), length, "stored");
 }
@@ -481,8 +515,8 @@ bool prepareTelemetry(const String &folder, JsonDocument &manifest, TelemetryUpl
 }
 
 bool uploadTelemetry(SyncTransport &transport, const String &sessionPath, TelemetryUpload &upload) {
-  const bool sent = !upload.bytes || transport.request("PUT", sessionPath + "/telemetry/", "text/csv",
-                                                        upload.bytes.get(), upload.size, "stored", upload.digest);
+  const bool sent = !upload.bytes || transport.request("telemetry", "PUT", sessionPath + "/telemetry/", "text/csv",
+                                                       upload.bytes.get(), upload.size, "stored", upload.digest);
   upload.bytes.reset();
   if (!sent) {
     Serial.println("ERROR could not sync the session telemetry");
@@ -602,7 +636,7 @@ bool syncCompletedSession(const char *sessionId, bool simulateDrop) {
   const bool resume = !simulateDrop && (validSyncMarker(pending, sessionId) || validSyncMarker(receipt, sessionId));
   bool transferred;
   {
-    SyncTransport transport(simulateDrop);
+    SyncTransport transport(sessionId, simulateDrop);
     uint64_t inferredStartMs = 0;
     transferred = resolveCaptureTime(folder, manifest, inferredStartMs) &&
                   saveSyncMarker(pending, sessionId) &&

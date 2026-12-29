@@ -410,3 +410,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - Passed 78 gallery and device API tests and five hosted settings tests. Verified email selection, the automatic switch, provider response handling, repeat-send prevention, and unsubscribe with synthetic payloads and a mocked provider.
 - Deployed `806705b` to Render and verified migration `0016`, the HTTPS health and sign-in pages, and production settings with automatic email off, zero live email jobs, and live SMS enabled.
 - Verify `post.myhill.net` and configure a restricted Resend key before the authorized inbox test. Automatic email defaults to off. The test command checks configuration by default and requires an explicit send flag to submit a synthetic email. See [sender setup](HOSTING.md#verify-the-pixel-post-email-sender).
+
+## Upload diagnostics
+
+- Owner Sync Status shows the most recent stage to make progress and the last reported retry stage, reason, and time. Duplicate requests preserve the progress timestamp. The Freenove reports retry information on its next ordinary upload request without adding requests during healthy uploads.
+- Passed 79 gallery and device API tests, including simulated dropped photo acknowledgement, resumed progress, and a repeated completion. The provisioned ESP32-S3 firmware compiled. Physical validation of the updated firmware is still pending.
