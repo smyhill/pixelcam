@@ -1,6 +1,6 @@
 # PixelCam feature roadmap
 
-The next software work can use simulated walks and test accounts while the Polar H10 and Resend sender verification are pending.
+Software tests can use simulated walks and synthetic accounts while the Polar H10 is pending.
 
 ## 1. Faster draft review (implemented)
 
@@ -42,7 +42,10 @@ Show the last upload stage that advanced, the last retry reason, and whether the
 
 Let the owner run the same capture and sync pipeline with a session marked as a private test on microSD. The device requires confirmation from the server before sending files. The album remains owner-only after completion and never queues Pixel Post.
 
+## 10. Publish preview and quiet publishing (implemented)
+
+Show the cover, visible and hidden photo counts, heart-rate sharing controls, and expected Pixel Post recipient counts before publishing. The owner can publish and notify or share the album quietly without queuing email or text.
+
 ## Validation when the dependencies arrive
 
 - **Polar H10.** Start with the short bench check. Once signal quality is established, collect a supervised walk, annotate observable activities, and use the local replay report to compare missed or extra bursts before adjusting the camera's sensitivity.
-- **Pixel Post email.** Verify `post.myhill.net` in Resend, then check one authorized synthetic email in the owner inbox before enabling automatic email.

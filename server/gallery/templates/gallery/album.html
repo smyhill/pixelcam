@@ -53,23 +53,14 @@
       {% if album.test_walk %}
         <p class="album-meta">This test walk stays private. Pixel Post is disabled for this album.</p>
       {% elif is_pixelcam_owner %}
-        <form class="publication-form" method="post" action="{% url 'album_publication' album.pk %}">
-          {% csrf_token %}
-          {% if album.published %}
+        {% if album.published %}
+          <form method="post" action="{% url 'album_publication' album.pk %}">
+            {% csrf_token %}
             <button class="secondary" type="submit" name="action" value="unpublish">Return to draft</button>
-          {% else %}
-            {% if has_telemetry %}
-              <fieldset class="telemetry-sharing">
-                <legend>Heart-rate sharing</legend>
-                <label><input type="checkbox" name="share_telemetry_chart"{% if album.share_telemetry_chart %} checked{% endif %}> Show the chart and photo heart-rate details to viewers</label>
-                <label><input type="checkbox" name="share_telemetry_csv"{% if album.share_telemetry_csv %} checked{% endif %}> Allow viewers to download the CSV</label>
-              </fieldset>
-            {% endif %}
-            <button class="primary" type="submit" name="action" value="publish"
-                    aria-describedby="publish-help">Publish album</button>
-            <p id="publish-help">Share with signed-in viewers and queue Pixel Post for opted-in viewers.</p>
-          {% endif %}
-        </form>
+          </form>
+        {% else %}
+          <div><a class="primary" href="{% url 'publication_preview' album.pk %}">Publish preview</a></div>
+        {% endif %}
       {% endif %}
       <details class="rename-album"{% if title_form.errors %} open{% endif %}>
         <summary>Rename album</summary>

@@ -1,4 +1,5 @@
 from base64 import b64decode
+from contextlib import closing
 from datetime import timedelta
 from hashlib import sha256
 from io import BytesIO, StringIO
@@ -19,13 +20,14 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun
+from .models import Album, DeliveryPreferences, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import (
     MAX_ATTEMPTS, RETRY_DELAYS, _claim_job, _finish_job, process_next_job, queue_owner_review,
     update_delivery_preferences,
 )
 from .pixel_post import COVER_ID, email_opt_out_token
 from .resend import EmailOutcomeUnknown, EmailRejected, send_email
+from .telemetry import COLUMNS
 from .textbelt import SMSOutcomeUnknown, send_text
 
 
@@ -57,6 +59,116 @@ class PixelPostOutboxTests(TestCase):
         viewer = self.users.create_user(username, **account_fields)
         update_delivery_preferences(viewer, {"email": email, "phone": phone})
         return viewer
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=True, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid", PIXELCAM_TEXTBELT_KEY="mock-key")
+    def test_publication_preview_matches_new_live_deliveries(self):
+        both = self.subscribe("both", email="both@example.invalid", phone="+12025550123")
+        previously_notified = self.subscribe("notified", email="notified@example.invalid")
+        inactive = self.subscribe("inactive", email="inactive@example.invalid", is_active=False)
+        staff = self.subscribe("staff", email="staff@example.invalid", is_staff=True)
+        self.subscribe("unverified", email="unverified@example.invalid", phone="+12025550124")
+        DeliveryPreferences.objects.filter(user__in=(both, previously_notified, inactive, staff)).update(
+            email_verified_at=timezone.now(),
+        )
+        DeliveryPreferences.objects.filter(user=both).update(phone_verified_at=timezone.now())
+        cover = self.album.photos.get()
+        self.album.cover_photo = cover
+        self.album.save(update_fields=["cover_photo"])
+        hidden = Photo.objects.create(
+            id=uuid4(), album=self.album, event_id=uuid4(), offset_ms=20, burst_index=0,
+            width=40, height=30, byte_count=cover.byte_count, sha256=cover.sha256, is_hidden=True,
+        )
+        PixelPostDryRun.objects.create(album=self.album, viewer=previously_notified, channel="email",
+                                      status=PixelPostDryRun.Status.EMAIL_ACCEPTED, live_email=True)
+        cancelled = PixelPostDryRun.objects.create(album=self.album, viewer=both, channel="text",
+                                                  status=PixelPostDryRun.Status.CANCELLED)
+        url = reverse("publication_preview", args=[self.album.pk])
+        album_url = reverse("album", args=[self.album.pk])
+        self.assertContains(self.client.get(album_url), f'href="{url}"')
+        self.assertRedirects(Client().get(url), f'{reverse("login")}?next={url}')
+        viewer = Client()
+        viewer.force_login(both)
+        self.assertEqual(viewer.get(url).status_code, 403)
+        self.assertEqual(viewer.post(self.publication, {"action": "publish_quietly"}).status_code, 403)
+
+        preview = self.client.get(url)
+        self.assertContains(preview, reverse("photo_thumbnail", args=[cover.pk]))
+        self.assertNotContains(preview, str(hidden.pk))
+        self.assertContains(preview, "1 visible · 1 hidden")
+        self.assertContains(preview, "Publish and notify")
+        self.assertContains(preview, "Publish quietly")
+        self.assertNotContains(preview, "both@example.invalid")
+        self.assertIn("no-store", preview["Cache-Control"])
+        self.assertEqual((preview.context["email_count"], preview.context["text_count"]), (1, 1))
+        with self.settings(PIXELCAM_EMAIL_ENABLED=False, PIXELCAM_TEXTBELT_KEY=""):
+            paused = self.client.get(url)
+            self.assertEqual((paused.context["email_count"], paused.context["text_count"]), (0, 0))
+        self.assertEqual(PixelPostDryRun.objects.count(), 2)
+        self.album.refresh_from_db()
+        self.assertFalse(self.album.published)
+
+        with patch("gallery.outbox.send_email") as send_email, patch("gallery.outbox.send_text") as send_text:
+            self.assertRedirects(self.client.post(self.publication, {"action": "publish"}), album_url)
+            send_email.assert_not_called()
+            send_text.assert_not_called()
+        email = PixelPostDryRun.objects.get(viewer=both, channel="email")
+        self.assertTrue(email.live_email)
+        self.assertEqual(email.photo_id, cover.pk)
+        cancelled.refresh_from_db()
+        self.assertTrue(cancelled.live_sms)
+        self.assertEqual(cancelled.status, PixelPostDryRun.Status.QUEUED)
+        pending = PixelPostDryRun.objects.filter(status="queued")
+        self.assertEqual(pending.filter(live_email=True).count(), preview.context["email_count"])
+        self.assertEqual(pending.filter(live_sms=True).count(), preview.context["text_count"])
+        self.assertEqual(self.client.get(url).status_code, 404)
+
+    @override_settings(PIXELCAM_EMAIL_ENABLED=True, PIXELCAM_RESEND_API_KEY="mock-key",
+                       PIXELCAM_EMAIL_FROM="pixelcam@example.invalid", PIXELCAM_TEXTBELT_KEY="mock-key",
+                       PIXELCAM_OWNER_REVIEW_PHONE="+12025550124")
+    def test_publish_quietly_shares_selected_media_and_skips_all_messages(self):
+        viewer = self.subscribe("viewer", email="viewer@example.invalid", phone="+12025550123")
+        DeliveryPreferences.objects.filter(user=viewer).update(email_verified_at=timezone.now(),
+                                                               phone_verified_at=timezone.now())
+        queue_owner_review(self.album)
+        telemetry_payload = (",".join(COLUMNS) + "\n10,simulated,sample,,75,yes,,0,1,0\n").encode()
+        trace = SessionTelemetry(album=self.album, row_count=1, last_offset_ms=10,
+                                 sha256=sha256(telemetry_payload).hexdigest())
+        album_url = reverse("album", args=[self.album.pk])
+        preview_url = reverse("publication_preview", args=[self.album.pk])
+        trace_url = reverse("telemetry", args=[self.album.pk])
+        photo_url = reverse("photo", args=[self.album.photos.get().pk])
+        family = Client()
+        family.force_login(viewer)
+        csrf_client = Client(enforce_csrf_checks=True)
+        csrf_client.force_login(self.users.get(username="owner"))
+        form = {"action": "publish_quietly", "share_telemetry_csv": "on"}
+
+        with self.settings(PRIVATE_TELEMETRY=self.album.photo_directory):
+            trace.file_path.write_bytes(telemetry_payload)
+            trace.save()
+            preview = self.client.get(preview_url)
+            self.assertContains(preview, "Heart-rate sharing")
+            self.assertEqual((preview.context["email_count"], preview.context["text_count"]), (1, 1))
+            self.assertEqual(csrf_client.post(self.publication, form).status_code, 403)
+            self.assertRedirects(self.client.post(self.publication, form), album_url)
+            self.assertRedirects(self.client.post(self.publication, {"action": "publish"}), album_url)
+            self.assertNotContains(family.get(album_url), 'id="telemetry-points"')
+            self.album.refresh_from_db()
+            self.assertFalse(self.album.share_telemetry_chart)
+            self.assertTrue(self.album.share_telemetry_csv)
+            for path, payload in ((photo_url, self.image.read_bytes()), (trace_url, telemetry_payload)):
+                with closing(family.get(path)) as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(b"".join(response.streaming_content), payload)
+
+        job = PixelPostDryRun.objects.get(album=self.album)
+        self.assertEqual((job.channel, job.status, job.attempts), ("sms", "cancelled", 0))
+        with patch("gallery.outbox.send_email") as send_email, patch("gallery.outbox.send_text") as send_text:
+            self.assertFalse(process_next_job("https://pixelcam.example.test", include_live_email=True,
+                                              include_live_sms=True))
+            send_email.assert_not_called()
+            send_text.assert_not_called()
 
     @override_settings(PIXELCAM_TEXTBELT_KEY="", PIXELCAM_OWNER_REVIEW_PHONE="")
     def test_delivery_history_shows_draft_and_viewer_notifications(self):

@@ -736,7 +736,7 @@ class GalleryImportTests(TestCase):
         self.assertEqual(viewer.post(publish, {"action": "publish"}).status_code, 403)
 
         self.client.force_login(owner)
-        self.assertContains(self.client.get(album), "Publish album")
+        self.assertContains(self.client.get(album), "Publish preview")
         self.assertEqual(self.client.get(publish).status_code, 405)
         self.assertEqual(self.client.post(publish, {"action": "other"}).status_code, 400)
         staging = Album.objects.create(id=uuid4(), duration_ms=0, ready=False)
@@ -809,8 +809,11 @@ class GalleryImportTests(TestCase):
             self.assertContains(draft, "No photos available", count=1)
             self.assertContains(self.client.get(f"{album_url}?photos=favorites"),
                                 f'href="{album_url}#photo-{first_frames[0].pk}"')
-            self.assertNotContains(draft, 'name="share_telemetry_chart" checked')
-            self.assertNotContains(draft, 'name="share_telemetry_csv" checked')
+            preview = self.client.get(reverse("publication_preview", args=[self.session_id]))
+            self.assertContains(preview, 'name="share_telemetry_chart"')
+            self.assertContains(preview, 'name="share_telemetry_csv"')
+            self.assertNotContains(preview, 'name="share_telemetry_chart" checked')
+            self.assertNotContains(preview, 'name="share_telemetry_csv" checked')
             self.assertEqual(staff.post(publish_url, {"action": "publish", "share_telemetry_csv": "on"}).status_code, 403)
 
             for chart, download in [(False, False), (True, False), (False, True), (True, True)]:
@@ -863,14 +866,16 @@ class GalleryImportTests(TestCase):
             for user in (other_staff, other_superuser):
                 with self.subTest(username=user.username):
                     self.client.force_login(user)
-                    self.assertNotContains(self.client.get(album_url), "Publish album")
+                    self.assertNotContains(self.client.get(album_url), "Publish preview")
+                    self.assertEqual(self.client.get(reverse("publication_preview", args=[self.session_id])).status_code,
+                                     403)
                     self.assertEqual(self.client.post(publish, {"action": "publish"}).status_code, 403)
                     self.assertEqual(self.client.post(publish, {"action": "unpublish"}).status_code, 403)
                     response = self.client.post(admin_change, {"published": "on"})
                     self.assertRedirects(response, f"/admin/login/?next={admin_change}",
                                          fetch_redirect_response=False)
             self.client.force_login(owner)
-            self.assertContains(self.client.get(album_url), "Publish album")
+            self.assertContains(self.client.get(album_url), "Publish preview")
             self.assertEqual(self.client.get(admin_change).status_code, 200)
 
         with self.settings(PIXELCAM_OWNER_USER_ID=None):

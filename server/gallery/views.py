@@ -27,7 +27,7 @@ from .capture_dates import journal_time, suggested_walk_title
 from .cover_suggestions import suggest_cover
 from .forms import AlbumTitleForm, AlbumWalkNoteForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
-from .outbox import MANUAL_RETRY, run_album_dry_runs, set_album_publication
+from .outbox import MANUAL_RETRY, publication_notification_counts, run_album_dry_runs, set_album_publication
 from .permissions import is_owner
 from .pixel_post import email_preview, message_context, owner_review_text, preview_jpeg, viewer_text
 from .telemetry import MAX_TELEMETRY_BYTES, chart_data, parse_telemetry
@@ -243,11 +243,29 @@ def album(request, album_id):
         "cover_suggestion": suggest_cover(album.photos.all()) if cover_requested else None,
         "title_form": title_form, "walk_note_form": walk_note_form,
         "walk_note": album.walk_note if album.published or owner else "",
-        "telemetry": telemetry, "has_telemetry": has_telemetry,
+        "telemetry": telemetry,
         "suggested_title": suggested_walk_title(album.capture_time) if review_draft and not album.test_walk else None,
         "show_telemetry_chart": show_telemetry_chart, "can_download_telemetry": can_download_telemetry,
         "open_photo_review": open_photo_review and not album.published,
         "open_photo_id": open_photo_id, "share_url": share_url if album.published else None,
+    })
+
+
+@never_cache
+@login_required
+@require_safe
+def publication_preview(request, album_id):
+    if not is_owner(request.user):
+        raise PermissionDenied
+    album = get_object_or_404(Album.objects.select_related("cover_photo", "telemetry"),
+                              pk=album_id, ready=True, published=False, test_walk=False)
+    cover = album.display_cover
+    counts = album.photos.aggregate(visible=Count("pk", filter=Q(is_hidden=False)),
+                                   hidden=Count("pk", filter=Q(is_hidden=True)))
+    email_count, text_count = publication_notification_counts(album, cover)
+    return render(request, "gallery/publication_preview.html", {
+        "album": album, "cover": cover, "photo_counts": counts, "has_telemetry": hasattr(album, "telemetry"),
+        "email_count": email_count, "text_count": text_count,
     })
 
 
@@ -258,14 +276,15 @@ def album_publication(request, album_id):
     if not is_owner(request.user):
         raise PermissionDenied
     action = request.POST.get("action")
-    if action not in {"publish", "unpublish"}:
+    if action not in {"publish", "publish_quietly", "unpublish"}:
         return HttpResponseBadRequest("Unknown publication action.")
-    published = action == "publish"
+    published = action != "unpublish"
     telemetry_sharing = tuple(request.POST.get(field) == "on" for field in (
         "share_telemetry_chart", "share_telemetry_csv",
     )) if published else None
     try:
-        set_album_publication(album_id, published, telemetry_sharing=telemetry_sharing)
+        set_album_publication(album_id, published, telemetry_sharing=telemetry_sharing,
+                              notify_viewers=action == "publish")
     except Album.DoesNotExist as error:
         raise Http404 from error
     except ValidationError as error:

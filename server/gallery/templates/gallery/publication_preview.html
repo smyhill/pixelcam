@@ -1,0 +1,50 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Publish preview · {{ album.title }} · PixelCam{% endblock %}
+{% block content %}
+  <a class="back" href="{% url 'album' album.pk %}">← Back to draft</a>
+  <h1>Publish preview</h1>
+  <p class="album-meta">Signed-in viewers can open the album after you publish.</p>
+
+  <div class="post-grid publication-preview">
+    <section class="post-card publication-cover" aria-labelledby="publication-album">
+      <h2 id="publication-album">{{ album.title }}</h2>
+      {% if cover %}
+        <img src="{% url 'photo_thumbnail' cover.pk %}" alt="Album cover" width="{{ cover.width }}" height="{{ cover.height }}">
+      {% else %}
+        <p>No visible cover photo.</p>
+      {% endif %}
+      <p class="album-meta">{{ photo_counts.visible }} visible · {{ photo_counts.hidden }} hidden</p>
+    </section>
+
+    <form class="post-card publication-options" method="post" action="{% url 'album_publication' album.pk %}"
+          aria-labelledby="publication-options-title">
+      {% csrf_token %}
+      <h2 id="publication-options-title">Sharing and notifications</h2>
+      {% if has_telemetry %}
+        <fieldset class="telemetry-sharing">
+          <legend>Heart-rate sharing</legend>
+          <label><input type="checkbox" name="share_telemetry_chart"{% if album.share_telemetry_chart %} checked{% endif %}> Show the chart and photo heart-rate details to viewers</label>
+          <label><input type="checkbox" name="share_telemetry_csv"{% if album.share_telemetry_csv %} checked{% endif %}> Allow viewers to download the CSV</label>
+        </fieldset>
+      {% else %}
+        <p class="album-meta">This album has no heart-rate data.</p>
+      {% endif %}
+
+      <section class="publication-delivery" aria-labelledby="publication-delivery-title">
+        <h3 id="publication-delivery-title">Pixel Post recipients</h3>
+        <dl>
+          <div><dt>Email</dt><dd>{{ email_count }} viewer{{ email_count|pluralize }}</dd></div>
+          <div><dt>Text</dt><dd>{{ text_count }} viewer{{ text_count|pluralize }}</dd></div>
+        </dl>
+        <p class="album-meta">Counts reflect verified, opted-in viewers who would get a new notification.</p>
+      </section>
+
+      <div class="publication-actions">
+        <button class="primary" type="submit" name="action" value="publish">Publish and notify</button>
+        <button class="secondary" type="submit" name="action" value="publish_quietly"
+                aria-describedby="publish-quiet-help">Publish quietly</button>
+      </div>
+      <p class="album-meta" id="publish-quiet-help">Publish quietly shares the album and skips Pixel Post.</p>
+    </form>
+  </div>
+{% endblock %}

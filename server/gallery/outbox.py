@@ -47,8 +47,32 @@ def queue_owner_review(album):
         )
 
 
+def _new_publication_deliveries(album):
+    existing = set(album.pixel_post_dry_runs.filter(channel__in=CHANNEL_FIELDS).exclude(
+        status=Status.CANCELLED,
+    ).values_list("viewer_id", "channel"))
+    preferences = DeliveryPreferences.objects.filter(user__is_active=True, user__is_staff=False)
+    for preference in preferences:
+        for channel, field in CHANNEL_FIELDS.items():
+            if not getattr(preference, field) or (preference.user_id, channel) in existing:
+                continue
+            if channel == PixelPostDryRun.Channel.VIEWER_SMS:
+                if preference.phone_consented_at:
+                    yield preference.user_id, channel, _can_send_sms(preference)
+            else:
+                yield preference.user_id, channel, _can_send_email(preference)
+
+
+def publication_notification_counts(album, cover):
+    counts = dict.fromkeys(CHANNEL_FIELDS, 0)
+    if cover is not None:
+        for _, channel, live in _new_publication_deliveries(album):
+            counts[channel] += live
+    return counts[PixelPostDryRun.Channel.EMAIL], counts[PixelPostDryRun.Channel.VIEWER_SMS]
+
+
 @transaction.atomic
-def set_album_publication(album_id, published, *, telemetry_sharing=None):
+def set_album_publication(album_id, published, *, telemetry_sharing=None, notify_viewers=True):
     album = Album.objects.select_for_update().get(pk=album_id, ready=True)
     if published and album.test_walk:
         raise ValidationError("Test walks stay private.")
@@ -60,7 +84,7 @@ def set_album_publication(album_id, published, *, telemetry_sharing=None):
         album.share_telemetry_chart, album.share_telemetry_csv = telemetry_sharing
         update_fields += ["share_telemetry_chart", "share_telemetry_csv"]
     album.save(update_fields=update_fields)
-    if not published:
+    if not published or not notify_viewers:
         cancel_pending_jobs(album.pixel_post_dry_runs)
         return
 
@@ -68,31 +92,25 @@ def set_album_publication(album_id, published, *, telemetry_sharing=None):
     photo = album.display_cover
     if photo is None:
         return
-    preferences = DeliveryPreferences.objects.filter(user__is_active=True, user__is_staff=False)
-    for preference in preferences:
-        for channel, field in CHANNEL_FIELDS.items():
-            if not getattr(preference, field):
-                continue
-            is_text = channel == PixelPostDryRun.Channel.VIEWER_SMS
-            if is_text and not preference.phone_consented_at:
-                continue
-            live_sms = bool(is_text and settings.PIXELCAM_TEXTBELT_KEY and preference.phone_verified_at)
-            live_email = not is_text and _can_send_email(preference)
-            job, _ = album.pixel_post_dry_runs.get_or_create(
-                viewer_id=preference.user_id, channel=channel,
-                defaults={"photo": None if is_text else photo, "live_sms": live_sms, "live_email": live_email},
-            )
-            if job.status == Status.CANCELLED:
-                job.photo = None if is_text else photo
-                job.live_sms = live_sms
-                job.live_email = live_email
-                job.status = Status.QUEUED
-                job.queued_at = timezone.now()
-                job.next_attempt_at = job.queued_at
-                job.attempts = 0
-                job.save(update_fields=[
-                    "photo", "live_sms", "live_email", "status", "queued_at", "next_attempt_at", "attempts",
-                ])
+    for viewer_id, channel, live in _new_publication_deliveries(album):
+        is_text = channel == PixelPostDryRun.Channel.VIEWER_SMS
+        cover = None if is_text else photo
+        live_sms, live_email = is_text and live, not is_text and live
+        job, _ = album.pixel_post_dry_runs.get_or_create(
+            viewer_id=viewer_id, channel=channel,
+            defaults={"photo": cover, "live_sms": live_sms, "live_email": live_email},
+        )
+        if job.status == Status.CANCELLED:
+            job.photo = cover
+            job.live_sms = live_sms
+            job.live_email = live_email
+            job.status = Status.QUEUED
+            job.queued_at = timezone.now()
+            job.next_attempt_at = job.queued_at
+            job.attempts = 0
+            job.save(update_fields=[
+                "photo", "live_sms", "live_email", "status", "queued_at", "next_attempt_at", "attempts",
+            ])
 
 
 @transaction.atomic
@@ -139,6 +157,10 @@ def _can_send_email(preference):
                 and settings.PIXELCAM_EMAIL_FROM and preference.email_verified_at)
 
 
+def _can_send_sms(preference):
+    return bool(settings.PIXELCAM_TEXTBELT_KEY and preference.phone_verified_at)
+
+
 def _eligible(job):
     if not job.album.ready or job.album.test_walk:
         return False
@@ -150,7 +172,7 @@ def _eligible(job):
         return False
     if job.channel == PixelPostDryRun.Channel.VIEWER_SMS:
         return bool(preference.phone and preference.phone_consented_at and (
-            not job.live_sms or (settings.PIXELCAM_TEXTBELT_KEY and preference.phone_verified_at)))
+            not job.live_sms or _can_send_sms(preference)))
     return (job.channel == PixelPostDryRun.Channel.EMAIL and bool(preference.email)
             and (not job.live_email or _can_send_email(preference))
             and (job.photo is None or not job.photo.is_hidden))

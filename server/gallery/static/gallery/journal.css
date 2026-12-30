@@ -110,9 +110,8 @@ p { line-height: 1.55; }
 .cover-suggestion img { display: block; width: 6rem; height: 6rem; border-radius: .55rem; object-fit: cover; }
 .cover-suggestion h2 { margin-bottom: .4rem; font-size: 1.2rem; }
 .cover-suggestion p { margin: 0; color: var(--muted); }
-.publication-form, .photo-review { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
-.publication-form p { margin: 0; color: var(--muted); font-size: .9rem; }
-.telemetry-sharing { flex-basis: 100%; min-width: 0; margin: 0; padding: .65rem .85rem; border: 1px solid var(--edge); border-radius: .5rem; }
+.photo-review { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+.telemetry-sharing { min-width: 0; margin: 0; padding: .65rem .85rem; border: 1px solid var(--edge); border-radius: .5rem; }
 .telemetry-sharing legend { padding-inline: .3rem; font-weight: 650; }
 .telemetry-sharing label { display: flex; align-items: baseline; gap: .55rem; margin: 0; padding: .2rem 0; font-size: .9rem; font-weight: 400; }
 .telemetry-sharing input { accent-color: var(--accent); }
@@ -409,6 +408,7 @@ input:not([type="hidden"]):not([type="checkbox"]), textarea {
 button { cursor: pointer; font: inherit; }
 .text-button { border: 0; padding: .55rem; color: var(--accent); background: transparent; }
 .primary { border: 0; border-radius: .35rem; padding: .65rem 1rem; color: white; background: var(--accent); }
+a.primary { display: inline-block; text-decoration: none; }
 .secondary { border: 1px solid var(--edge); border-radius: .35rem; padding: .55rem .75rem; color: var(--accent); background: var(--surface); }
 .secondary[aria-pressed="true"] { border-color: var(--accent); background: #e1e9dc; }
 .errorlist { color: #8c291a; padding-left: 1.25rem; }
@@ -435,6 +435,18 @@ button { cursor: pointer; font: inherit; }
 }
 .mail-subject { font-weight: 650; }
 .post-card img { display: block; width: 100%; height: auto; max-height: 24rem; object-fit: contain; }
+.publication-preview { margin-top: 1.25rem; }
+.publication-cover, .publication-options { display: grid; gap: 1rem; }
+.publication-cover img { max-height: 21rem; border-radius: .5rem; background: var(--wash); }
+.publication-cover p { margin: 0; }
+.publication-delivery { padding: .85rem 1rem; background: var(--wash); border-radius: .55rem; }
+.publication-delivery h3 { margin: 0; font-size: 1rem; }
+.publication-delivery dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .65rem 0; }
+.publication-delivery dt { font-weight: 650; }
+.publication-delivery dd { margin: 0; }
+.publication-options .album-meta { font-size: .9rem; }
+.publication-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.publication-actions button { min-height: 2.75rem; }
 .plain-email { margin-block: 1rem; }
 .plain-email summary { cursor: pointer; color: var(--accent); }
 .plain-email p { white-space: pre-wrap; }
