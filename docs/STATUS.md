@@ -445,3 +445,9 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The Highlights tab shows visible favorites from ready, published walks to signed-in users. A five-second slideshow loops across walks. A ZIP export rechecks visibility after staging. Drafts, hidden frames and test walks are excluded for every role.
 - Passed 87 gallery and device API tests plus five hosted settings tests. Confirmed automatic advance and pause in a browser with three synthetic JPEGs. No migrations. No production fixtures or messages.
+
+## Deployment and camera health
+
+- Render deployed `ee4a0df` including private test separation, smart picks and Highlights. After a transient restart response, verified the health endpoint, the deployed stylesheet for both features and anonymous sign-in redirects for Highlights and its ZIP. No production test walks or messages were created.
+- Added owner-only camera health to Sync status. Historical uploads supply firmware, outstanding uploads and successful sync time. Optional storage and Wi-Fi readings are recorded on valid session registration, including idempotent retries. Missing readings are never inferred from other devices. The USB power bank charge must be checked directly.
+- Applied device_api.0004 locally. Passed 89 gallery and API tests, five hosted settings tests, four Python logger tests and four native C++ tests. Simulated registrations exercised low and zero space, large capacities, invalid data, retries, old firmware and device isolation. No physical measurements yet.

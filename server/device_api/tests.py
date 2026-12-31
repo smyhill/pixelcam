@@ -185,6 +185,53 @@ class DeviceApiTests(TestCase):
         album.refresh_from_db()
         self.assertEqual(album.title, "Walk past the park")
 
+    def test_camera_health_tracks_registration_retries_and_isolates_devices(self):
+        owner = get_user_model().objects.create_superuser("owner")
+        self.client.force_login(owner)
+        url = reverse("sync_status")
+        self.registration["firmware_version"] = "bench-sync-v1"
+        health = {"sd_total_bytes": 32 * 1024**3, "sd_free_bytes": 100 * 1024**2, "wifi_dbm": -65}
+        self.registration["health"] = health
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.assertEqual(self.register().status_code, 201)
+            page = self.client.get(url)
+            self.assertContains(page, "Camera health")
+            self.assertContains(page, "bench-sync-v1", count=1)
+            self.assertContains(page, "Low space", count=1)
+            self.assertContains(page, "-65 dBm", count=1)
+            self.assertEqual(page.context["devices"][0].pending, 1)
+            self.assertIsNone(page.context["devices"][0].last_success)
+            self.assertEqual(self.register(token=self.other_token).status_code, 404)
+            self.assertIsNone(Device.objects.get(name="other").health_at)
+            health["sd_free_bytes"] = 12 * 1024**3
+            health.pop("wifi_dbm")
+            self.assertEqual(self.register().status_code, 200)
+            self.assertEqual(Transfer.objects.count(), 1)
+            page = self.client.get(url)
+            self.assertNotContains(page, "Low space")
+            self.assertNotContains(page, "-65 dBm")
+            self.assertContains(page, "12.0\xa0GB free of 32.0\xa0GB")
+            self.assertEqual(self.upload().status_code, 201)
+            self.assertEqual(self.post_json(self.complete_path, self.manifest).status_code, 200)
+            camera = self.client.get(url).context["devices"][0]
+            self.assertEqual(camera.pending, 0)
+            self.assertEqual(camera.last_success, Transfer.objects.get().last_activity_at)
+
+    def test_invalid_health_cannot_overwrite_last_snapshot(self):
+        valid = {"sd_total_bytes": 100, "sd_free_bytes": 0, "wifi_dbm": -70}
+        self.registration["health"] = valid
+        self.assertEqual(self.register().status_code, 201)
+        for field, value in [("sd_total_bytes", 0), ("sd_free_bytes", 101), ("sd_free_bytes", True),
+                             ("wifi_dbm", 1), ("wifi_dbm", -128), ("sd_total_bytes", 2**64)]:
+            self.registration["health"] = {**valid, field: value}
+            self.assertEqual(self.register().status_code, 400)
+        del self.registration["health"]
+        self.assertEqual(self.register().status_code, 200)
+        device = Device.objects.get(name="Freenove")
+        self.assertEqual(device.sd_free_bytes, 0)
+        self.assertEqual(device.wifi_dbm, -70)
+        self.assertTrue(device.low_storage)
+
     def test_owner_sync_status_follows_upload_pause_resume_and_completion(self):
         owner = get_user_model().objects.create_superuser("owner")
         self.client.force_login(owner)

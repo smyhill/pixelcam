@@ -7,8 +7,8 @@
     <a href="{{ request.get_full_path }}">Refresh status</a>
   </div>
   <section class="sync-section" aria-labelledby="sync-devices">
-    <h2 id="sync-devices">Devices</h2>
-    <p>Check-ins are recorded when a device contacts PixelCam to sync.</p>
+    <h2 id="sync-devices">Camera health</h2>
+    <p>These readings come from past uploads. The camera can be offline between walks.</p>
     <ul class="sync-list" role="list">
       {% for device in devices %}
         <li class="sync-card">
@@ -21,6 +21,23 @@
               No check-in recorded yet.
             {% endif %}
           </p>
+          <dl class="camera-health">
+            <div><dt>Last successful sync</dt>
+              <dd>{% if device.last_success %}<time datetime="{{ device.last_success|date:'c' }}">{{ device.last_success|date:'M j, Y, H:i T' }}</time>{% else %}No completion time yet{% endif %}</dd></div>
+            <div><dt>Unfinished uploads</dt><dd>{{ device.pending }}</dd></div>
+            <div><dt>Last reported firmware</dt><dd>{{ device.latest_firmware|default:"Not reported" }}</dd></div>
+            <div><dt>microSD</dt><dd>
+              {% if device.health_at %}
+                {{ device.sd_free_bytes|filesizeformat }} free of {{ device.sd_total_bytes|filesizeformat }}
+                {% if device.low_storage %}<strong class="sync-badge">Low space</strong>{% endif %}
+              {% else %}Not reported{% endif %}
+            </dd></div>
+            <div><dt>Wi-Fi at upload</dt><dd>{% if device.wifi_dbm %}{{ device.wifi_dbm }} dBm{% else %}Not reported{% endif %}</dd></div>
+            <div><dt>Battery</dt><dd>Check the USB power bank</dd></div>
+          </dl>
+          {% if device.health_at %}
+            <p>Storage and signal measured at registration · <time datetime="{{ device.health_at|date:'c' }}">{{ device.health_at|date:'M j, Y, H:i T' }}</time></p>
+          {% endif %}
         </li>
       {% empty %}
         <li>No devices have been set up.</li>

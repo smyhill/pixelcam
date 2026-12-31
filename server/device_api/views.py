@@ -181,6 +181,23 @@ def owned_transfer(device, session_id):
     return transfer
 
 
+def record_health(device, body):
+    # Snapshots may change on retries and are independent of session identity.
+    if "health" not in body:
+        return
+    health = body["health"]
+    if not isinstance(health, dict):
+        raise ValueError
+    total = integer(health["sd_total_bytes"], 2**63 - 1)
+    free = integer(health["sd_free_bytes"], total)
+    signal = health.get("wifi_dbm")
+    if not total or (signal is not None and (type(signal) is not int or not -127 <= signal <= -1)):
+        raise ValueError
+    Device.objects.filter(pk=device.pk).update(
+        health_at=timezone.now(), sd_total_bytes=total, sd_free_bytes=free, wifi_dbm=signal,
+    )
+
+
 @endpoint("application/json", JSON_LIMIT)
 def register_session(request, device):
     body = object_from_json(request.body)
@@ -202,10 +219,12 @@ def register_session(request, device):
                 started_at, firmware, test_walk,
             ):
                 raise ApiError("session_conflict", 409)
+            record_health(device, body)
             transfer.record_activity()
             return reply, 200
         if Album.objects.filter(pk=session_id).exists():
             raise ApiError("session_conflict", 409)
+        record_health(device, body)
         album = Album.objects.create(id=session_id, duration_ms=0, ready=False, test_walk=test_walk,
                                      title=TEST_WALK_TITLE if test_walk else DEFAULT_ALBUM_TITLE)
         accepted_at = timezone.now()

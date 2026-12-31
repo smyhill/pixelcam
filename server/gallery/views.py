@@ -8,7 +8,7 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, OuterRef, Prefetch, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse, HttpResponseBadRequest, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -154,7 +154,13 @@ def photo_library(request):
 def sync_status(request):
     if not is_owner(request.user):
         raise PermissionDenied
-    devices = Device.objects.only("name", "enabled", "last_seen_at").order_by("-enabled", "name", "id")
+    history = Transfer.objects.filter(device_id=OuterRef("pk"))
+    devices = Device.objects.defer("token_digest").annotate(
+        latest_firmware=Subquery(history.order_by("-album__imported_at").values("firmware_version")[:1]),
+        last_success=Subquery(history.filter(album__ready=True, completion__isnull=False)
+                              .order_by("-last_activity_at").values("last_activity_at")[:1]),
+        pending=Count("transfer", filter=Q(transfer__album__ready=False)),
+    ).order_by("-enabled", "name", "id")
     transfers = Transfer.objects.select_related("album", "device").defer("completion", "device__token_digest").annotate(
         photo_count=Count("album__photos"),
         last_upload_at=Coalesce("last_activity_at", "album__imported_at"),

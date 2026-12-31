@@ -13,6 +13,15 @@ class Device(models.Model):
     enabled = models.BooleanField(default=True)
     last_seen_at = models.DateTimeField(null=True)
 
+    health_at = models.DateTimeField(null=True)
+    sd_total_bytes = models.PositiveBigIntegerField(null=True)
+    sd_free_bytes = models.PositiveBigIntegerField(null=True)
+    wifi_dbm = models.SmallIntegerField(null=True)
+
+    @property
+    def low_storage(self):
+        return self.sd_free_bytes is not None and self.sd_free_bytes < 256 * 1024**2
+
 
 class Transfer(models.Model):
     class Stage(models.TextChoices):

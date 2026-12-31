@@ -189,3 +189,11 @@ This uses `v` for a 20-second card-only check, then reads the CSV back from the 
 Open a draft as the owner and browse **All photos**. Smart picks compare visible frames in each burst for detail and exposure. Similarity compares small color maps within the burst. Warnings can also appear on intentionally soft or low-light photos. No recommendations change the album. Star the shots you want to keep as favorites.
 
 **Highlights** shows signed-in viewers the visible favorites from published albums, newest imports first. Tap a photo to swipe, or its walk title to open the original album. Play a looping slideshow with two or more favorites, or download the collection as a ZIP. Returning an album to draft removes its photos from Highlights.
+
+## Camera health
+
+Open **Menu → Sync status & camera health** as the owner. Last check-in means an authenticated device contacted the server. Last successful sync means a completed upload with a known completion time. Unfinished uploads count registered walks still missing completion, including private tests. Walks stored only on the card cannot appear here.
+
+At session registration, compatible firmware sends an optional `health` object with `sd_total_bytes`, `sd_free_bytes` and, when available, `wifi_dbm`. These are snapshots of the mounted filesystem and signal at registration. The dashboard flags less than 256 MiB free. The external USB power bank has no battery-level data connection to the camera.
+
+Older firmware can continue syncing. Until the first compatible registration, card space and signal read **Not reported**. Resuming a transfer may skip registration, so check the measurement time. The registration version stays `bench-sync-v1` to preserve retries of interrupted walks.
