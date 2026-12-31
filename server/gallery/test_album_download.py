@@ -114,3 +114,40 @@ class AlbumDownloadTests(TestCase):
         self.assertEqual(response.status_code, 409)
         self.assertNotIn("Content-Disposition", response.headers)
         self.assertTrue(archives[0].closed)
+
+    def test_highlights_are_published_visible_favorites_for_every_role(self):
+        url = reverse("highlights")
+        archive = reverse("highlights_download")
+        for target in [url, archive]:
+            self.assertEqual(self.client.get(target).status_code, 302)
+        self.album = Album.objects.create(id=uuid4(), title="Another walk", duration_ms=500, published=True)
+        self.album.photo_directory.mkdir()
+        second = self.make_photo("yellow", offset=0, is_favorite=True)
+        for flags in ({"test_walk": True}, {"ready": False, "published": True}, {}):
+            self.album = Album.objects.create(id=uuid4(), title="Private walk", duration_ms=500, **flags)
+            self.album.photo_directory.mkdir()
+            self.make_photo("pink", offset=0, is_favorite=True)
+        for user in [self.owner, self.viewer, get_user_model().objects.create_superuser("other")]:
+            self.client.force_login(user)
+            page = self.client.get(url)
+            self.assertContains(page, "2 favorites from 2 walks")
+            self.assertContains(page, "Play slideshow")
+            self.assertNotContains(page, "Private walk")
+            self.assertNotContains(page, str(self.hidden.pk))
+            self.assertNotContains(page, str(self.visible.pk))
+            self.assertEqual(page.context["photos"], [second, self.favorite])
+            self.assert_zip(archive, "pixel-highlights.zip", [second, self.favorite])
+        Album.objects.update(published=False)
+        self.assertContains(self.client.get(url), "Favorites from published walks will appear here")
+        self.assertEqual(self.client.get(archive).status_code, 404)
+
+    def test_highlights_recheck_visibility_before_sending_zip(self):
+        self.client.force_login(self.viewer)
+
+        def hide_while_building(photos):
+            archive = build_album_zip(photos)
+            Photo.objects.filter(pk=self.favorite.pk).update(is_hidden=True)
+            return archive
+
+        with patch("gallery.views.build_album_zip", side_effect=hide_while_building):
+            self.assertEqual(self.client.get(reverse("highlights_download")).status_code, 409)

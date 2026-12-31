@@ -441,6 +441,36 @@ def album_download(request, album_id):
     photos = album.photos.filter(album__in=albums, is_hidden=False)
     if selection == "favorites":
         photos = photos.filter(is_favorite=True)
+    title = slugify(album.title, allow_unicode=True) or "pixelcam-album"
+    suffix = "-favorites" if selection == "favorites" else ""
+    return _download_selection(photos, f"{title}{suffix}.zip", albums=albums, album_id=album_id)
+
+
+def _highlights():
+    # Everyone sees the same published collection, including the owner.
+    return Photo.objects.filter(album__ready=True, album__published=True, album__test_walk=False,
+                                is_hidden=False, is_favorite=True).order_by("-album__imported_at", "album_id",
+                                                                           "offset_ms", "burst_index", "id")
+
+
+@never_cache
+@login_required
+@require_safe
+def highlights(request):
+    photos = list(_highlights().select_related("album"))
+    return render(request, "gallery/highlights.html", {
+        "photos": photos, "walk_count": len({photo.album_id for photo in photos}), "slideshow": len(photos) > 1,
+    })
+
+
+@never_cache
+@login_required
+@require_safe
+def highlights_download(request):
+    return _download_selection(_highlights(), "pixel-highlights.zip")
+
+
+def _download_selection(photos, filename, *, albums=None, album_id=None):
     selected = list(photos.only("id", "album_id"))
     if not selected:
         raise Http404("No visible photos in this selection.")
@@ -452,14 +482,11 @@ def album_download(request, album_id):
     with ExitStack() as cleanup:
         cleanup.callback(archive.close)
         if list(photos.values_list("pk", flat=True)) != [photo.pk for photo in selected]:
-            if not albums.filter(pk=album_id).exists():
+            if albums is not None and not albums.filter(pk=album_id).exists():
                 raise Http404
             return HttpResponse("The photo selection changed. Try downloading the ZIP again.",
                                 content_type="text/plain", status=409)
-        title = slugify(album.title, allow_unicode=True) or "pixelcam-album"
-        suffix = "-favorites" if selection == "favorites" else ""
-        response = FileResponse(archive, content_type="application/zip", as_attachment=True,
-                                filename=f"{title}{suffix}.zip")
+        response = FileResponse(archive, content_type="application/zip", as_attachment=True, filename=filename)
         cleanup.pop_all()  # FileResponse closes the archive after streaming.
     return response
 

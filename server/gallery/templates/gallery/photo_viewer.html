@@ -20,6 +20,7 @@
       </div>
       <div class="photo-viewer-footer">
         <div class="photo-viewer-controls" role="group" aria-label="Photo viewer controls">
+          {% if slideshow %}<button class="photo-viewer-control" type="button" data-play>Play</button>{% endif %}
           <button class="photo-viewer-control" type="button" data-prev>Previous</button>
           <button class="photo-viewer-control" type="button" data-next>Next</button>
           <a class="photo-viewer-control" data-download-photo>Download</a>

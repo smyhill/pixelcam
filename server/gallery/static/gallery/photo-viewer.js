@@ -230,6 +230,41 @@ if (typeof photoViewer?.showModal === "function") {
     slideTo(swiped ? index - Math.sign(dx) : index, offset);
   });
 
+  const slideshow = document.querySelector("[data-slideshow]");
+  if (slideshow) {
+    const play = photoViewer.querySelector("[data-play]");
+    let timer;
+    function pause() {
+      clearInterval(timer);
+      timer = undefined;
+      play.textContent = "Play";
+    }
+    function start() {
+      pause();
+      play.textContent = "Pause";
+      timer = setInterval(() => {
+        if (!photoViewer.open || document.hidden) return pause();
+        if (index === links.length - 1) renderPhoto(0);
+        else slideTo(index + 1);
+      }, 5000);
+    }
+    slideshow.hidden = false;
+    slideshow.addEventListener("click", () => {
+      openPhoto(links[0]);
+      start();
+    });
+    play.addEventListener("click", () => timer ? pause() : start());
+    for (const button of [previous, next, infoToggle]) button.addEventListener("click", pause);
+    stage.addEventListener("pointerdown", pause);
+    photoViewer.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") pause();
+    });
+    photoViewer.addEventListener("close", pause);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) pause();
+    });
+  }
+
   if (photoViewer.dataset.openPhoto) {
     const link = links.find((photo) => photo.parentElement.id === photoViewer.dataset.openPhoto);
     if (link) openPhoto(link);

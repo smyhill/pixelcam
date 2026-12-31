@@ -1,0 +1,27 @@
+{% extends 'gallery/base.html' %}
+{% block title %}Pixel’s Highlights · PixelCam{% endblock %}
+{% block content %}
+  <div class="gallery-heading">
+    <h1>Pixel’s Highlights</h1>
+    {% include 'gallery/gallery_views.html' with current='highlights' %}
+  </div>
+  {% if photos %}
+    <div class="highlight-tools">
+      <p>{{ photos|length }} favorite{{ photos|length|pluralize }} from {{ walk_count }} walk{{ walk_count|pluralize }}</p>
+      {% if slideshow %}<button type="button" data-slideshow hidden>Play slideshow</button>{% endif %}
+      <a class="secondary" href="{% url 'highlights_download' %}">Download highlights (ZIP)</a>
+    </div>
+    <div class="library-grid highlights" data-photo-gallery tabindex="-1">
+      {% for photo in photos %}
+        <div>
+          {% include 'gallery/photo_library_tile.html' %}
+          <a class="highlight-walk" href="{% url 'album' photo.album_id %}?photo={{ photo.pk }}">{{ photo.album.title }}</a>
+        </div>
+      {% endfor %}
+    </div>
+    {% include 'gallery/photo_viewer.html' %}
+  {% else %}
+    <p>Favorites from published walks will appear here.</p>
+    <a href="{% url 'albums' %}">Browse albums</a>
+  {% endif %}
+{% endblock %}

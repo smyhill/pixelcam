@@ -2,4 +2,5 @@
   <span class="gallery-view-indicator" aria-hidden="true"></span>
   <a href="{% url 'albums' %}"{% if current == 'albums' %} aria-current="true"{% endif %}>Albums</a>
   <a href="{% url 'photo_library' %}"{% if current == 'photos' %} aria-current="true"{% endif %}>Photos</a>
+  <a href="{% url 'highlights' %}"{% if current == 'highlights' %} aria-current="true"{% endif %}>Highlights</a>
 </nav>

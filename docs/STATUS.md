@@ -440,3 +440,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The owner’s unfiltered draft view recommends a clear, well-exposed frame in each eligible burst and flags low detail, dark, bright, unreadable and visually similar frames. Picks are advisory and exclude hidden photos. No automatic edits.
 - Passed 85 local gallery and device tests including synthetic JPEGs, access checks and recalculation after hiding the pick. Thresholds still need real walk validation.
+
+## Pixel’s Highlights
+
+- The Highlights tab shows visible favorites from ready, published walks to signed-in users. A five-second slideshow loops across walks. A ZIP export rechecks visibility after staging. Drafts, hidden frames and test walks are excluded for every role.
+- Passed 87 gallery and device API tests plus five hosted settings tests. Confirmed automatic advance and pause in a browser with three synthetic JPEGs. No migrations. No production fixtures or messages.

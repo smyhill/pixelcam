@@ -183,3 +183,9 @@ With the updated sketch flashed, the camera and microSD installed, and the Freen
 This uses `v` for a 20-second card-only check, then reads the CSV back from the microSD over USB. It confirms a subscription and at least five usable live samples, with photos and auto-sync disabled for the check. The CSV stays in ignored `data/heart-rate/`. The normal `r` walk still uses the detector and automatic sync.
 
 [Polar H10 pairing instructions](https://support.polar.com/e_manuals/h10-heart-rate-sensor/polar-h10-user-manual-english/pairing.htm) · [NimBLE-Arduino](https://github.com/h2zero/NimBLE-Arduino)
+
+## Smart picks and Pixel’s Highlights
+
+Open a draft as the owner and browse **All photos**. Smart picks compare visible frames in each burst for detail and exposure. Similarity compares small color maps within the burst. Warnings can also appear on intentionally soft or low-light photos. No recommendations change the album. Star the shots you want to keep as favorites.
+
+**Highlights** shows signed-in viewers the visible favorites from published albums, newest imports first. Tap a photo to swipe, or its walk title to open the original album. Play a looping slideshow with two or more favorites, or download the collection as a ZIP. Returning an album to draft removes its photos from Highlights.

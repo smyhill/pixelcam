@@ -10,6 +10,8 @@ urlpatterns = [
     path("healthz", views.health, name="health"),
     path("api/v1/", include("device_api.urls")),
     path("", views.albums, name="albums"),
+    path("highlights/", views.highlights, name="highlights"),
+    path("highlights/download.zip", views.highlights_download, name="highlights_download"),
     path("photos/", views.photo_library, name="photo_library"),
     path("sync/", views.sync_status, name="sync_status"),
     path("backups/", views.backups, name="backups"),
