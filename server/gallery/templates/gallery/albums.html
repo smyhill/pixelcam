@@ -9,30 +9,20 @@
     <section class="review-queue" aria-labelledby="review-queue-heading">
       <h2 id="review-queue-heading">Ready to Review</h2>
       {% if drafts %}
-        <ul role="list">
-          {% for draft in drafts %}
-            {% with cover=draft.display_cover visible_count=draft.visible_photo_list|length %}
-              <li class="review-queue-item">
-                {% if cover %}
-                  <a class="review-queue-photo" href="{% url 'album' draft.pk %}?photo={{ cover.pk }}" aria-label="View cover photo for {{ draft.title }}">
-                    <img src="{% url 'photo_thumbnail' cover.pk %}" alt="" width="64" height="64" loading="lazy">
-                  </a>
-                {% endif %}
-                <a class="review-queue-details" href="{% url 'album' draft.pk %}">
-                  <h3>{{ draft.title }}</h3>
-                  <p>{% if draft.test_walk %}Private test · {% endif %}{{ visible_count }} visible · {{ draft.hidden_photo_count }} hidden</p>
-                  <span class="review-queue-arrow" aria-hidden="true">→</span>
-                </a>
-              </li>
-            {% endwith %}
-          {% endfor %}
-        </ul>
+        {% include 'gallery/draft_list.html' %}
       {% else %}
         <p>No drafts to review.</p>
       {% endif %}
     </section>
+    {% if test_walks %}
+      <details class="review-queue">
+        <summary>Private test walks ({{ test_walks|length }})</summary>
+        <p>Only you can see these walks. They can’t be published.</p>
+        {% include 'gallery/draft_list.html' with drafts=test_walks %}
+      </details>
+    {% endif %}
   {% endif %}
-  {% if drafts and albums %}<h2 class="album-grid-heading">Published albums</h2>{% endif %}
+  {% if albums and has_drafts %}<h2 class="album-grid-heading">Published albums</h2>{% endif %}
   {% if capture_months %}
     <form class="capture-date-filter" method="get" aria-label="Filter albums by capture date">
       <label for="capture-month">Capture month</label>

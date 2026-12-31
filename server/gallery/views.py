@@ -102,10 +102,16 @@ def albums(request):
         "transfer__completion",
     ).prefetch_related(visible_covers)
     drafts = []
+    test_walks = []
     if is_owner(request.user):
-        drafts = albums.filter(published=False).annotate(
+        unpublished = albums.filter(published=False).annotate(
             hidden_photo_count=Count("photos", filter=Q(photos__is_hidden=True)),
         ).order_by("-imported_at", "id")
+        for album in unpublished:
+            if album.test_walk:
+                test_walks.append(album)
+            else:
+                drafts.append(album)
         albums = albums.filter(published=True)
     dated = [(album, album.capture_time) for album in albums]
     dated.sort(key=lambda item: item[1] or item[0].imported_at, reverse=True)
@@ -125,7 +131,8 @@ def albums(request):
     selected = requested if requested in dict(months) else ""
     shown = by_month[selected] if selected else [album for album, _ in dated]
     return render(request, "gallery/albums.html", {
-        "albums": shown, "drafts": drafts, "capture_months": months, "selected_month": selected,
+        "albums": shown, "drafts": drafts, "test_walks": test_walks, "has_drafts": bool(drafts or test_walks),
+        "capture_months": months, "selected_month": selected,
     })
 
 

@@ -51,7 +51,7 @@ Open [PixelCam on this Mac](http://127.0.0.1:8000/) and sign in. Imports are dra
 
 On the homepage, switch from **Albums** to **Photos** to see a thumbnail grid across accessible albums. The grid starts with the most recently imported albums and shows up to 72 photos per page.
 
-In **Albums**, the owner sees **Ready to Review** with the newest drafts first and counts for visible and hidden photos. Tap the draft title to open the album or tap its photo to open that frame in the swipe viewer. Publishing moves the album out of the queue.
+In **Albums**, the owner sees **Ready to Review** with the newest drafts first and counts for visible and hidden photos. Tap the draft title to open the album or tap its photo to open that frame in the swipe viewer. Publishing moves the album out of the queue. Expand **Private test walks** below the queue to inspect completed tests, newest first. Only the owner can see them, and they cannot be published.
 
 Any signed-in viewer can use **Share album** on a published album. The link opens the album after the recipient signs in. Album dates use the recorded walk start or earliest available photo timestamp. Albums without a recorded capture time show their import date.
 

@@ -430,3 +430,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 - The owner opens **Publish preview** from an eligible draft to review its cover, visible and hidden photo counts, chart and CSV sharing, and the number of verified viewers eligible for a new email or text. The preview uses the same recipient selection as the outbox. **Publish quietly** applies the sharing choices and skips Pixel Post.
 - Passed 83 gallery and device API tests and five hosted settings tests. At a 390 px browser width, verified the selected cover, counts, and independent telemetry choices on a synthetic album. Quiet publishing left its isolated outbox empty. Normal publishing created two email jobs and one SMS job, with no worker running and zero send attempts.
 - Deployed `8556f24` to Render. Both publication tests passed again in an isolated test database on the deployed build. Verified the owner preview and anonymous sign-in gate on the hosted service. Production email and SMS remained enabled, and no test messages were sent.
+
+## Private test walks on the Albums page
+
+- The owner can expand **Private test walks** beneath **Ready to Review**. Completed tests appear newest first with cover links and photo counts. The section disappears when empty. Publication, sync and notifications are unchanged.
+- Local Python 3.13.18 and Django 5.2.20 passed 84 gallery and device API tests, five hosted settings tests and four logger tests. No model changes. Hosted settings still report axes.W006 for username-only lockout. No production or board changes tested in this slice.

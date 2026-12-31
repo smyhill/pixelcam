@@ -235,6 +235,7 @@ class GalleryImportTests(TestCase):
             self.client.force_login(owner)
             page = self.client.get(home)
             self.assertContains(page, "Ready to Review")
+            self.assertNotContains(page, "Private test walks")
             self.assertQuerySetEqual(page.context["drafts"], [recent, older, empty])
             self.assertQuerySetEqual(page.context["albums"], [published])
             self.assertContains(page, "1 visible · 2 hidden")
@@ -250,6 +251,41 @@ class GalleryImportTests(TestCase):
             self.assertRedirects(self.client.post(publish, {"action": "publish"}), album)
             self.assertNotContains(self.client.get(home), review)
             self.assertNotContains(self.client.get(review), "data-open-on-load")
+
+    def test_private_test_walks_have_a_separate_owner_only_list(self):
+        users = get_user_model().objects
+        owner = users.create_superuser("owner")
+        home = reverse("albums")
+        self.import_fixture(title="Camera bench")
+        walk = Album.objects.get(pk=self.session_id)
+        walk.test_walk = True
+        walk.save(update_fields=["test_walk"])
+        cover = walk.photos.get()
+        newer = Album.objects.create(id=uuid4(), title="Strap check", duration_ms=500, test_walk=True)
+        Album.objects.filter(pk=walk.pk).update(imported_at=timezone.now() - timedelta(minutes=1))
+        Album.objects.create(id=uuid4(), title="Pending test", duration_ms=500, test_walk=True, ready=False)
+
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            for user in (users.create_user("viewer"), users.create_superuser("other-admin")):
+                self.client.force_login(user)
+                page = self.client.get(home)
+                self.assertNotContains(page, "Private test walks")
+                self.assertNotContains(page, walk.title)
+                self.assertNotContains(page, str(cover.pk))
+
+            self.client.force_login(owner)
+            page = self.client.get(home)
+            self.assertContains(page, "No drafts to review.")
+            self.assertContains(page, "Private test walks (2)")
+            self.assertNotContains(page, "Pending test")
+            self.assertEqual(page.context["test_walks"], [newer, walk])
+            self.assertContains(page, f'href="{reverse("album", args=[walk.pk])}?photo={cover.pk}"')
+
+            draft = Album.objects.create(id=uuid4(), title="Park walk", duration_ms=500)
+            page = self.client.get(home)
+            self.assertEqual(page.context["drafts"], [draft])
+            self.assertEqual(page.context["test_walks"], [newer, walk])
+            self.assertContains(page, f"<h3>{walk.title}</h3>", count=1)
 
     def test_album_dates_use_recorded_times_or_a_labeled_import_date(self):
         self.import_fixture()

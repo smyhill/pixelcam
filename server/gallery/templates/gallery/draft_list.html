@@ -1,0 +1,18 @@
+<ul role="list">
+  {% for draft in drafts %}
+    {% with cover=draft.display_cover visible_count=draft.visible_photo_list|length %}
+      <li class="review-queue-item">
+        {% if cover %}
+          <a class="review-queue-photo" href="{% url 'album' draft.pk %}?photo={{ cover.pk }}" aria-label="View cover photo for {{ draft.title }}">
+            <img src="{% url 'photo_thumbnail' cover.pk %}" alt="" width="64" height="64" loading="lazy">
+          </a>
+        {% endif %}
+        <a class="review-queue-details" href="{% url 'album' draft.pk %}">
+          <h3>{{ draft.title }}</h3>
+          <p>{{ visible_count }} visible · {{ draft.hidden_photo_count }} hidden</p>
+          <span class="review-queue-arrow" aria-hidden="true">→</span>
+        </a>
+      </li>
+    {% endwith %}
+  {% endfor %}
+</ul>
