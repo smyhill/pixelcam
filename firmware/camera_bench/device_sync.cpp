@@ -595,6 +595,17 @@ bool transferSession(SyncTransport &transport, const String &folder, const char 
   registration["session_id"] = id;
   registration["started_at"] = manifest["started_at"];
   registration["firmware_version"] = "bench-sync-v1";
+  // Optional snapshot. Never block a walk upload on a missing capacity reading.
+  const uint64_t totalBytes = SD_MMC.totalBytes();
+  const uint64_t usedBytes = SD_MMC.usedBytes();
+  if (usedBytes > 0 && usedBytes <= totalBytes) {
+    registration["health"]["sd_total_bytes"] = totalBytes;
+    registration["health"]["sd_free_bytes"] = totalBytes - usedBytes;
+    const int32_t signal = WiFi.RSSI();
+    if (signal >= -127 && signal < 0) {
+      registration["health"]["wifi_dbm"] = signal;
+    }
+  }
   if (testWalk) {
     // Reconfirm privacy on every attempt, including resume, before sending any files.
     registration["test_walk"] = true;
