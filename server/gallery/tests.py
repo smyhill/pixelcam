@@ -115,6 +115,45 @@ class GalleryImportTests(TestCase):
         self.assertNotContains(undated, "Late November walk")
         self.assertNotContains(undated, "Private walk draft")
 
+    def test_smart_picks_are_private_advice_and_refresh_when_hidden(self):
+        self.import_fixture()
+        album = Album.objects.get()
+        original = Photo.objects.get()
+        original.is_hidden = True
+        original.save()
+        sharp = Image.new("L", (96, 64), 64)
+        draw = ImageDraw.Draw(sharp)
+        for x in range(4, 96, 8):
+            draw.rectangle((x, 0, x + 3, 63), fill=192)
+        frames = [sharp, sharp.point(lambda i: i + 2), sharp.filter(ImageFilter.GaussianBlur(5)),
+                  Image.new("L", sharp.size, 5), Image.new("L", sharp.size, 250), None]
+        for i, image in enumerate(frames, 1):
+            photo = Photo.objects.create(id=uuid4(), album=album, event_id=original.event_id, offset_ms=i,
+                                         burst_index=i, width=96, height=64, byte_count=1, sha256="0" * 64)
+            if image:
+                image.save(photo.file_path, "JPEG")
+        owner = get_user_model().objects.create_superuser("owner")
+        url = reverse("album", args=[album.pk])
+        with self.settings(PIXELCAM_OWNER_USER_ID=owner.pk):
+            self.client.force_login(owner)
+            page = self.client.get(url)
+            self.assertContains(page, "Burst pick", count=1)
+            for hint in ("Too dark", "Too bright", "Similar frame", "Soft or low detail", "Couldn’t read photo"):
+                self.assertContains(page, hint)
+            self.assertFalse(album.photos.filter(is_favorite=True).exists())
+            self.assertEqual(album.photos.filter(is_hidden=True).count(), 1)
+            picked = next(photo for photo in page.context["photos"] if getattr(photo, "burst_pick", False))
+            self.assertIn(picked.burst_index, [1, 2])
+            response = self.client.post(reverse("photo_review", args=[album.pk, picked.pk]),
+                                        {"view": "viewer", "action": "hide"}, HTTP_ACCEPT="application/json")
+            self.assertEqual(response.json()["photos"].count("Burst pick"), 1)
+            self.client.force_login(get_user_model().objects.create_superuser("staff"))
+            self.assertNotContains(self.client.get(url), "Burst pick")
+            album.published = True
+            album.save()
+            self.client.force_login(owner)
+            self.assertNotContains(self.client.get(url), "Burst pick")
+
     def test_cover_suggestion_ranks_visible_frames_without_changing_the_cover(self):
         self.import_fixture(title="Cover review fixture")
         album = Album.objects.get(pk=self.session_id)

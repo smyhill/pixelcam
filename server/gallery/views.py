@@ -24,7 +24,7 @@ from device_api.models import Device, Transfer
 from .album_download import build_album_zip
 from .backup import GalleryExport
 from .capture_dates import journal_time, suggested_walk_title
-from .cover_suggestions import suggest_cover
+from .cover_suggestions import recommend_frames, suggest_cover
 from .forms import AlbumTitleForm, AlbumWalkNoteForm
 from .models import Album, Photo, PixelPostDryRun, SessionTelemetry
 from .outbox import MANUAL_RETRY, publication_notification_counts, run_album_dry_runs, set_album_publication
@@ -82,10 +82,13 @@ def album_photo_groups(photos, *, favorites_only):
 def album_photo_context(album, user, photos, *, favorites_only):
     photos = list(photos)
     hidden_count = sum(photo.is_hidden for photo in photos)
+    groups = album_photo_groups(photos, favorites_only=favorites_only)
+    if is_owner(user) and not album.published and not favorites_only:
+        recommend_frames(groups)
     favorites = [photo for photo in photos if photo.is_favorite]
     return {
         "album": album, "photos": favorites if favorites_only else photos,
-        "photo_groups": album_photo_groups(photos, favorites_only=favorites_only),
+        "photo_groups": groups,
         "visible_photo_count": len(photos) - hidden_count, "hidden_photo_count": hidden_count,
         "has_visible_favorites": any(not photo.is_hidden for photo in favorites),
         "favorites_only": favorites_only, "show_photo_filter": bool(favorites) or favorites_only,

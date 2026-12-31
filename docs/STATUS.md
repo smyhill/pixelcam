@@ -435,3 +435,8 @@ Send `c` for the first picture and `b` for the burst. Record serial output for c
 
 - The owner can expand **Private test walks** beneath **Ready to Review**. Completed tests appear newest first with cover links and photo counts. The section disappears when empty. Publication, sync and notifications are unchanged.
 - Local Python 3.13.18 and Django 5.2.20 passed 84 gallery and device API tests, five hosted settings tests and four logger tests. No model changes. Hosted settings still report axes.W006 for username-only lockout. No production or board changes tested in this slice.
+
+## Smart photo selection
+
+- The owner’s unfiltered draft view recommends a clear, well-exposed frame in each eligible burst and flags low detail, dark, bright, unreadable and visually similar frames. Picks are advisory and exclude hidden photos. No automatic edits.
+- Passed 85 local gallery and device tests including synthetic JPEGs, access checks and recalculation after hiding the pick. Thresholds still need real walk validation.

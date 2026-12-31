@@ -7,6 +7,9 @@
     </a>
     {% include 'gallery/photo_details.html' %}
     <figcaption>
+      {% if photo.burst_pick %}<strong class="frame-pick">Burst pick</strong>{% endif %}
+      {% if photo.quality_warning %}<div class="frame-hint">{{ photo.quality_warning }}</div>{% endif %}
+      {% if photo.similar_frame %}<div class="frame-hint">Similar frame</div>{% endif %}
       <div class="photo-caption">
         <span>+{{ seconds }} s</span>
         {% if photo.is_hidden %}<span class="photo-review-label">Hidden from viewers</span>{% endif %}

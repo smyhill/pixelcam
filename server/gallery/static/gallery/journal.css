@@ -473,3 +473,9 @@ a.primary { display: inline-block; text-decoration: none; }
 .delivery-status { padding: .15rem .55rem; border-radius: 1rem; background: #eee9df; font-size: .8rem; font-weight: 650; }
 .delivery-status[data-status="complete"], .delivery-status[data-status="accepted"] { background: var(--wash); color: var(--ink); }
 .delivery-status:is([data-status="uncertain"], [data-status="rejected"], [data-status="failed"]) { background: #f3e3d2; color: #783e1f; }
+
+.frame-guide { margin: 1rem 0; max-width: 38rem; }
+.frame-guide summary { cursor: pointer; color: var(--accent); }
+.frame-guide p, .frame-hint { color: var(--muted); font-size: .9rem; }
+.frame-pick { display: inline-block; border-radius: .45rem; padding: .25rem .45rem; color: #214933; background: #e0eddf; font-size: .85rem; }
+.frame-hint, .frame-pick { margin-bottom: .4rem; }

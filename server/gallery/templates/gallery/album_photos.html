@@ -12,6 +12,12 @@
       {% endif %}
     </div>
   {% endif %}
+  {% if can_change_visibility and visible_photo_count and not favorites_only %}
+    <details class="frame-guide">
+      <summary>How smart picks work</summary>
+      <p>We suggest one clear, well-exposed shot per burst when possible. Similar frames have nearly matching colors and shapes. You choose what to favorite, hide or publish.</p>
+    </details>
+  {% endif %}
   {% for group in photo_groups %}
     {% if group.burst %}
       <section class="photo-burst" aria-labelledby="burst-{{ group.burst }}" data-photo-burst="{{ group.burst }}">
